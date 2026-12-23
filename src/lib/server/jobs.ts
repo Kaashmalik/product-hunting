@@ -1,0 +1,85 @@
+import { MARKETS } from '@/lib/markets';
+import { COUNTRY_CODES } from '@/lib/places';
+import { scoreProspect } from '@/lib/score';
+import type { Offer, Prospect } from '@/lib/types';
+import { oneOf } from '@/lib/validate';
+import { checkWebsite } from '@/lib/server/audit-run';
+import { systemDb, tenantDb } from '@/lib/server/db';
+import { deliver, type ConnectionKind } from '@/lib/server/deliver';
+import { logError } from '@/lib/server/ops';
+import { SafeFetchError } from '@/lib/server/safe-fetch';
+import { decryptText } from '@/lib/server/secretbox';
+
+/**
+ * Background work in Postgres (`jobs`), adapted from MTK Tijarat. Runs right after the request
+ * that queued it and again every minute from /api/cron/minute, which picks up anything left.
+ */
+type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery'; target_id: string; attempts: number };
+const MAX_ATTEMPTS = 5;
+class Retry extends Error {}
+
+async function runAudit(job: Job): Promise<void> {
+  const db = tenantDb(job.tenant_id);
+  const audit = await db.one<{ id: string; prospect_id: string; status: string }>('audits', { id: `eq.${job.target_id}`, select: 'id,prospect_id,status' });
+  if (!audit || audit.status !== 'queued') return;
+  const p = await db.one<Prospect>('prospects', { id: `eq.${audit.prospect_id}`, select: 'id,website,country,trade,phone_e164,email' });
+  if (!p) return;
+  const country = oneOf(p.country, COUNTRY_CODES);
+  const r = await checkWebsite(p.website, country ? MARKETS[country].whatsapp : false);
+  const score = scoreProspect(p, r.outcome, r.findings, await db.select<Offer>('offers'));
+  const now = new Date().toISOString();
+  await db.update('audits', { id: `eq.${audit.id}` }, { status: 'done', outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, finished_at: now });
+  await db.update('prospects', { id: `eq.${p.id}` }, { audit_id: audit.id, audited_at: now, opportunity: score.opportunity, confidence: score.confidence, score_detail: score.detail });
+}
+
+type DeliveryRow = { id: string; status: string; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
+
+async function runDelivery(job: Job): Promise<void> {
+  const db = tenantDb(job.tenant_id);
+  const row = await db.one<DeliveryRow>('deliveries', { id: `eq.${job.target_id}`, select: 'id,status,payload,connections(kind,url,secret_enc)' });
+  if (!row || row.status !== 'pending' || !row.connections) return;
+  const secret = decryptText(row.connections.secret_enc);
+  const finish = (status: 'sent' | 'failed', message: string) => db.update('deliveries', { id: `eq.${row.id}` }, { status, message, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}) });
+  if (!secret) return void (await finish('failed', 'The saved token cannot be read. Add the connection again in Settings.'));
+  const result = await deliver(row.connections.kind, row.connections.url, secret, row.id, row.payload).catch((error) => {
+    if (!(error instanceof SafeFetchError)) throw error;
+    return { ok: false, retry: !['address', 'private', 'certificate'].includes(error.problem), message: error.message };
+  });
+  if (result.ok) return void (await finish('sent', result.message));
+  if (!result.retry || job.attempts >= MAX_ATTEMPTS) return void (await finish('failed', result.message));
+  await db.update('deliveries', { id: `eq.${row.id}` }, { message: `${result.message} We will try again.` });
+  throw new Retry(result.message);
+}
+
+async function runOne(job: Job): Promise<void> {
+  try {
+    await (job.kind === 'audit' ? runAudit(job) : runDelivery(job));
+    await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: 'done' });
+  } catch (error) {
+    const final = job.attempts >= MAX_ATTEMPTS;
+    await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
+    if (final) {
+      const table = job.kind === 'audit' ? 'audits' : 'deliveries';
+      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { status: 'failed', [job.kind === 'audit' ? 'note' : 'message']: 'This did not finish after several tries.' });
+    }
+    if (final || !(error instanceof Retry)) await logError(`job ${job.kind}`, error, job.tenant_id);
+  }
+}
+
+/** Runs due jobs, eight at a time, until none are left or `budgetMs` is nearly used. */
+export async function runDueJobs(budgetMs = 50_000): Promise<number> {
+  const stopAt = Date.now() + budgetMs - 30_000; // one website check can take up to 30 seconds
+  let done = 0;
+  const worker = async () => {
+    do {
+      const [job] = await systemDb.rpc<Job[]>('claim_jobs', { p_limit: 1 });
+      if (!job) return;
+      await runOne(job);
+      done += 1;
+    } while (Date.now() < stopAt);
+  };
+  const results = await Promise.allSettled(Array.from({ length: 8 }, worker));
+  const failed = results.find((r) => r.status === 'rejected');
+  if (failed) await logError('jobs', (failed as PromiseRejectedResult).reason);
+  return done;
+}

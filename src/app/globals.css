@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens from MTK Codex, plus `ai` and `attention` from MTK Tijarat. */
+:root {
+  --bg: #f5f8f7;
+  --bg-elevated: #ffffff;
+  --bg-muted: #eaf1ef;
+  --fg: #032d42;
+  --fg-muted: #3f5a66;
+  --fg-subtle: #6d8590;
+  --border: #d8e4e1;
+  --border-strong: #bfd1cd;
+  --brand: #12803a;
+  --brand-soft: #e0f5e4;
+  --cta: #62d84e;
+  --cta-hover: #54c741;
+  --on-cta: #032d1a;
+  --accent: #0b8a8a;
+  --accent-soft: #d9f3f1;
+  --ai: #b7791f;
+  --ai-soft: #fbf1de;
+  --attention: #c2353f;
+  --attention-soft: #f9e4e6;
+  --shadow: 0 1px 2px rgba(3, 45, 66, 0.05), 0 8px 24px rgba(3, 45, 66, 0.07);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #031f2b;
+  --bg-elevated: #06293a;
+  --bg-muted: #0a3446;
+  --fg: #f1f7f5;
+  --fg-muted: #a6bfc6;
+  --fg-subtle: #6f8e98;
+  --border: #12404f;
+  --border-strong: #1c5466;
+  --brand: #7ee36b;
+  --brand-soft: #0e3a2a;
+  --cta-hover: #7ee36b;
+  --accent: #2dd4bf;
+  --accent-soft: #08393a;
+  --ai: #f2b84b;
+  --ai-soft: #3a2f15;
+  --attention: #f87171;
+  --attention-soft: #3d1f27;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-elevated: var(--bg-elevated);
+  --color-muted: var(--bg-muted);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-cta: var(--cta);
+  --color-cta-hover: var(--cta-hover);
+  --color-on-cta: var(--on-cta);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ai: var(--ai);
+  --color-ai-soft: var(--ai-soft);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sora), var(--font-inter), ui-sans-serif, sans-serif;
+  --shadow-card: var(--shadow);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* Motion setting, same behaviour as MTK Codex: on by default, off via
+   localStorage.motion = 'off', and reduced motion is respected unless on. */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="on"]) *,
+  html:not([data-motion="on"]) *::before,
+  html:not([data-motion="on"]) *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------- App motion ---------- */
+@keyframes panel-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.panel-in {
+  animation: panel-in 0.24s var(--ease-out) both;
+}
+[dir="rtl"] .panel-in {
+  animation-name: none;
+}
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.palette {
+  animation: palette-in 0.16s var(--ease-out) both;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+.toast {
+  animation: toast-in 0.18s var(--ease-out) both;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-muted) 25%, var(--bg-elevated) 50%, var(--bg-muted) 75%) 0 0 / 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}

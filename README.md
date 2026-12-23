@@ -1,0 +1,40 @@
+# MTK Prospect AI
+
+Find businesses, check their websites, score them with evidence, draft an offer, and send accepted prospects to a CRM. A separate MTK Codex product that other companies can buy. It never contacts anyone by itself.
+
+## Run it on this computer
+
+```bash
+npm install
+npm run dev:db     # terminal 1: a real Postgres in .data/dev-db, no Supabase needed
+npm run dev        # terminal 2
+```
+
+First copy `.env.example` to `.env.local` and set: `SUPABASE_URL=http://127.0.0.1:54399`, any `SUPABASE_SERVICE_ROLE_KEY`, `SIGNUP_CODE`, `APP_URL=http://localhost:3000`, and `TOKEN_ENCRYPTION_KEY` from
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Then open `/signup`.
+
+If a migration that already ran is edited before the first deployment, stop `dev:db` and delete `.data/dev-db`.
+
+## Check a change
+
+| Command | What it proves |
+| --- | --- |
+| `npm run typecheck`, `npm run lint` | types and style |
+| `npm test` | rules: phones, imports, website findings, scores, AI draft checks, invoices |
+| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, concept pages and billing work. Uses an in-memory database and a stand-in AI server, so it costs nothing |
+
+## Where things are
+
+| | |
+| --- | --- |
+| `src/lib/markets.ts` | trades, cities, score weights and contact notes per country |
+| `src/lib/audit.ts`, `score.ts` | website findings and the score. Rules only, no AI |
+| `src/lib/draft.ts`, `server/ai.ts` | AI drafts, the evidence check, spending limits |
+| `src/lib/server/safe-fetch.ts` | the only way to open an address someone else chose |
+| `src/lib/server/jobs.ts` | background queue in Postgres |
+| `src/lib/server/deliver.ts` | MTK CRM and webhook sends |
+| `supabase/migrations/` | database |
+
+More: [deploying](docs/DEPLOY.md), [running it day to day](docs/OPERATIONS.md), [webhook format](docs/WEBHOOK.md).
+
+Parts are adapted from MTK Tijarat (accounts, billing, queue), MTK Codex (website check, safe fetch, CRM form) and mtk-leads (markets). They are copies; those projects are not changed from here.

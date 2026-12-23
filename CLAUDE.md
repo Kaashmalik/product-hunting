@@ -1,0 +1,14 @@
+@AGENTS.md
+
+# MTK Prospect AI
+
+Read README.md first. Rules that are easy to break:
+
+- **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, cron and staff routes. A new table needs row security and grants in its migration, and a two-company test in `scripts/check-product.mjs`.
+- **Open outside addresses only through `safeFetch`.** The one exception is the fixed OpenStreetMap server.
+- **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
+- **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.
+- **Nothing is sent to a prospect by the app.** "Asked not to be contacted" is permanent.
+- No Google Maps data. Keep the OpenStreetMap credit wherever its data is shown or exported.
+- After the first deployment, never edit an applied migration; add a new one.
+- Interface text: sentence case, plain words, errors say what to do.

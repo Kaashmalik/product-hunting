@@ -1,0 +1,31 @@
+import { fail, json, originOk, readJson } from '@/lib/server/api';
+import { systemDb } from '@/lib/server/db';
+import { audit, clientIp, rateLimited } from '@/lib/server/ops';
+import { decryptText } from '@/lib/server/secretbox';
+import { sessionRow } from '@/lib/server/session';
+import { verifyTotp } from '@/lib/server/totp';
+
+/** Second step of sign-in: the 6-digit code from the member's authenticator app. */
+export async function POST(req: Request) {
+  if (!originOk(req)) return fail('Reload the page and try again.', 403);
+  const row = await sessionRow();
+  if (!row) return fail('Your sign-in expired. Enter your email and password again.', 401);
+  if (!row.totp_required || row.totp_ok) return json({ ok: true, next: '/app/prospects' });
+  // Limits per member (not per session, so new sign-ins cannot reset them): 6 per network and
+  // 10 overall per 15 minutes, 50 a day. Using them up needs the password, so a lockout is the
+  // safe failure; the owner can turn two-step sign-in off for the member if it happens.
+  const ip = clientIp(req);
+  const limited =
+    (await rateLimited(`totp:${row.member_id}:${ip}`, 15 * 60_000, 6)) ||
+    (await rateLimited(`totp:${row.member_id}`, 15 * 60_000, 10)) ||
+    (await rateLimited(`totp-day:${row.member_id}`, 24 * 60 * 60_000, 50));
+  if (limited) return fail('Too many wrong codes. Wait 15 minutes, then sign in again.', 429);
+
+  const { code } = await readJson(req);
+  const secret = row.members?.totp_secret_enc ? decryptText(row.members.totp_secret_enc) : null;
+  if (!secret || typeof code !== 'string' || !verifyTotp(secret, code)) return fail('That code is wrong or expired. Enter the newest code from your app.', 401);
+
+  await systemDb.update('sessions', { id: `eq.${row.id}` }, { totp_ok: true });
+  await audit(row.tenant_id, row.member_id, 'member.signed_in', undefined, { totp: true });
+  return json({ ok: true, next: '/app/prospects' });
+}

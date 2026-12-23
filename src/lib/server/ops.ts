@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto';
+import { dbConfigured, systemDb, tenantDb } from '@/lib/server/db';
+
+/**
+ * Audit trail, error log and rate limits. All best-effort: a logging failure
+ * must never block the action it describes. Never pass secret values here.
+ */
+
+export type Actor = string; // member id or 'system'
+
+export async function audit(tenantId: string | null, actor: Actor, action: string, target?: string, detail?: Record<string, unknown>): Promise<void> {
+  if (!dbConfigured()) return;
+  try {
+    const row = { actor: actor.slice(0, 200), action: action.slice(0, 120), target: target?.slice(0, 200) ?? null, detail: detail ?? null };
+    if (tenantId) await tenantDb(tenantId).insert('audit_log', row);
+    else await systemDb.insert('audit_log', { ...row, tenant_id: null });
+  } catch (error) {
+    console.error('audit: could not record entry', error instanceof Error ? error.message : error);
+  }
+}
+
+/** Records an error for the ops view and the daily alert. Message only, no payloads. */
+export async function logError(source: string, error: unknown, tenantId?: string | null): Promise<void> {
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+  console.error(`[${source}]`, message);
+  if (!dbConfigured()) return;
+  try {
+    await systemDb.insert('error_log', { source: source.slice(0, 80), message, tenant_id: tenantId ?? null });
+  } catch {
+    // nothing else to do
+  }
+}
+
+const memory = new Map<string, { count: number; resetAt: number }>();
+
+function memoryHit(key: string, windowMs: number, max: number): boolean {
+  const now = Date.now();
+  const entry = memory.get(key);
+  if (!entry || entry.resetAt < now) {
+    memory.set(key, { count: 1, resetAt: now + windowMs });
+    if (memory.size > 5_000) for (const [k, v] of memory) if (v.resetAt < now) memory.delete(k);
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > max;
+}
+
+/** Records one hit and returns true when `key` is over `max` in the window. Keys are hashed. */
+export async function rateLimited(key: string, windowMs: number, max: number): Promise<boolean> {
+  const hashed = createHash('sha256').update(key).digest('hex').slice(0, 40);
+  if (dbConfigured()) {
+    try {
+      return await systemDb.rpc<boolean>('rate_limit_hit', { p_key: hashed, p_window_seconds: Math.ceil(windowMs / 1000), p_max: max });
+    } catch (error) {
+      console.error('rate-limit: database unavailable, using memory', error instanceof Error ? error.message : error);
+    }
+  }
+  return memoryHit(hashed, windowMs, max);
+}
+
+/** Client IP from the header Vercel sets itself, so a visitor cannot spoof it. */
+export function clientIp(req: Request): string {
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+  return req.headers.get('x-real-ip')?.trim() || forwarded || 'unknown';
+}
