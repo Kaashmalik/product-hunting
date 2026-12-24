@@ -149,8 +149,20 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
     const one = client();
     const spray = await Promise.all(Array.from({ length: 62 }, (_, i) => guess(one, `spray${i}@example.com`)));
     assert.equal(spray.filter((r) => r.status === 429).length, 2);
-    const spread = await Promise.all(Array.from({ length: 62 }, () => guess(client(), 'victim@example.com')));
-    assert.equal(spread.filter((r) => r.status === 429).length, 2);
+    const oneLine = await Promise.all(Array.from({ length: 10 }, (_, i) => client()('POST', '/api/auth/login', { email: 'v6@example.com', password: 'wrong password here' }, { 'x-real-ip': `2001:db8:1:2::${i + 1}` })));
+    assert.equal(oneLine.filter((r) => r.status === 429).length, 2);
+    // Many networks guess one account: new browsers are stopped, one that signed in before is not.
+    const login = (headers) => client()('POST', '/api/auth/login', { email: 'alpha@example.com', password: PASSWORD }, headers);
+    const first = await login();
+    expectStatus(first, 200);
+    const device = first.headers.getSetCookie().find((c) => c.startsWith('pr_device=')).split(';')[0];
+    const spread = await Promise.all(Array.from({ length: 62 }, () => guess(client(), 'alpha@example.com')));
+    assert.equal(spread.filter((r) => r.status === 429).length, 3);
+    expectStatus(await login(), 429);
+    expectStatus(await login({ cookie: `${device}x` }), 429);
+    expectStatus(await login({ cookie: device }), 200);
+    const others = await client()('POST', '/api/auth/login', { email: 'mem@example.com', password: 'another long password' });
+    expectStatus(await login({ cookie: others.headers.getSetCookie().find((c) => c.startsWith('pr_device=')).split(';')[0] }), 429);
   });
   await check('the plan limits seats', async () => {
     expectStatus(await a('POST', '/api/app/team', { email: 'third@example.com', role: 'viewer' }), 200);

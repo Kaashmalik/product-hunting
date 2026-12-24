@@ -1,5 +1,6 @@
 import { fail, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb } from '@/lib/server/db';
+import { knownDevice, rememberDevice } from '@/lib/server/device';
 import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
 import { verifyAgainstDummy, verifyPassword } from '@/lib/server/passwords';
 import { createSession, setSessionCookie } from '@/lib/server/session';
@@ -15,13 +16,13 @@ export async function POST(req: Request) {
   if (!email || !password) return fail('Enter your email and password.');
 
   // Per person on one network, then per network across accounts, then per account across networks.
-  // The last is high, so locking someone out takes many networks. A blocked network stops before
-  // it can use up the account's allowance.
+  // A browser that signed in to this account before skips the last one, so strangers guessing
+  // cannot lock its user out. A blocked network stops before it can use up the account's allowance.
   const ip = clientIp(req);
   const limited =
     (await rateLimited(`login:${ip}:${email}`, 15 * 60_000, 8)) ||
     (await rateLimited(`login-ip:${ip}`, 15 * 60_000, 60)) ||
-    (await rateLimited(`login-account:${email}`, 60 * 60_000, 60));
+    (!(await knownDevice(email)) && (await rateLimited(`login-account:${email}`, 60 * 60_000, 60)));
   if (limited) {
     return fail('Too many attempts. Wait an hour, or ask your owner to reset your password.', 429);
   }
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
     await systemDb.remove('sessions', { member_id: `eq.${member.id}`, totp_ok: 'eq.false' });
     const { token, expires } = await createSession(member);
     await setSessionCookie(token, expires);
+    await rememberDevice(email);
     if (member.totp_secret_enc) return json({ ok: true, next: 'totp' });
     await systemDb.update('members', { id: `eq.${member.id}` }, { last_seen_at: new Date().toISOString() });
     await audit(member.tenant_id, member.id, 'member.signed_in');

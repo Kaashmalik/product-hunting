@@ -1,5 +1,6 @@
 import { fail, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
+import { rememberDevice } from '@/lib/server/device';
 import { audit, clientIp, rateLimited } from '@/lib/server/ops';
 import { hashPassword, passwordProblem } from '@/lib/server/passwords';
 import { createSession, hashToken, setSessionCookie } from '@/lib/server/session';
@@ -41,6 +42,7 @@ export async function POST(req: Request) {
     await db.update('members', { id: `eq.${invite.member_id}` }, { password_hash: await hashPassword(password) });
     await db.remove('sessions', { member_id: `eq.${invite.member_id}` });
     await audit(invite.tenant_id, invite.member_id, 'member.password_changed', invite.member_id);
+    await rememberDevice(invite.email);
     return json({ ok: true, next: '/login' });
   }
   if (!name) return fail('Enter your name.');
@@ -58,6 +60,7 @@ export async function POST(req: Request) {
   await db.update('invites', { id: `eq.${invite.id}` }, { accepted_at: new Date().toISOString() });
   const { token: sessionToken, expires } = await createSession(member);
   await setSessionCookie(sessionToken, expires);
+  await rememberDevice(invite.email);
   await audit(invite.tenant_id, member.id, 'member.joined', member.id, { role: invite.role });
   return json({ ok: true, next: '/app/prospects' });
 }

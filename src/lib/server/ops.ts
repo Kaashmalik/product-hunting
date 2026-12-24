@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { dbConfigured, systemDb, tenantDb } from '@/lib/server/db';
 
 /**
@@ -58,8 +59,19 @@ export async function rateLimited(key: string, windowMs: number, max: number): P
   return memoryHit(hashed, windowMs, max);
 }
 
-/** Client IP from the header Vercel sets itself, so a visitor cannot spoof it. */
+/** One IPv6 connection usually owns a whole /64, so those addresses count as one network. */
+export function networkOf(ip: string): string {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (v4 || !isIPv6(ip)) return v4 ?? ip;
+  const [head, tail] = new URL(`http://[${ip.split('%')[0]}]`).hostname.slice(1, -1).split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right];
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+
+/** The visitor's network, from the header Vercel sets itself, so a visitor cannot spoof it. */
 export function clientIp(req: Request): string {
   const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
-  return req.headers.get('x-real-ip')?.trim() || forwarded || 'unknown';
+  return networkOf(req.headers.get('x-real-ip')?.trim() || forwarded || 'unknown');
 }

@@ -4,6 +4,7 @@ import { autoMap, matchKey, parseProspects, websiteOf } from '../prospect-import
 import { can, canGrantRole } from '../roles';
 import { decryptText, encryptText } from '../server/secretbox';
 import { hashPassword, passwordProblem, verifyPassword } from '../server/passwords';
+import { networkOf } from '../server/ops';
 import { base32Encode, totp, totpStep } from '../server/totp';
 import { email, sameOrigin, uuid } from '../validate';
 
@@ -93,6 +94,15 @@ describe('sign-in parts', () => {
     const sealed = encryptText('secret', key);
     expect(decryptText(sealed, key)).toBe('secret');
     expect(decryptText(sealed, Buffer.alloc(32, 8).toString('base64'))).toBeNull();
+  });
+  it('counts one IPv6 connection as one network', () => {
+    expect(networkOf('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1:2::/64');
+    expect(networkOf('2001:db8:1:2:ffff:1:2:3')).toBe('2001:db8:1:2::/64');
+    expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(networkOf('::1')).toBe('0:0:0:0::/64');
+    expect(networkOf('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(networkOf('203.0.113.9')).toBe('203.0.113.9');
+    expect(networkOf('unknown')).toBe('unknown');
   });
   it('matches the RFC 6238 test code', () => {
     const secret = base32Encode(Buffer.from('12345678901234567890'));
