@@ -3,9 +3,20 @@ import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, clientIp, rateLimited } from '@/lib/server/ops';
 import { hashPassword, passwordProblem } from '@/lib/server/passwords';
 import { createSession, hashToken, setSessionCookie } from '@/lib/server/session';
+import { canGrantRole, type Role } from '@/lib/roles';
 import { text } from '@/lib/validate';
 
-type InviteRow = { id: string; tenant_id: string; email: string; role: string; expires_at: string; accepted_at: string | null; member_id: string | null };
+type InviteRow = { id: string; tenant_id: string; email: string; role: Role; invited_by: string | null; expires_at: string; accepted_at: string | null; member_id: string | null };
+
+/** The person who made the link must still be allowed to, and a password link must match the member's role today. Staff links have no maker. */
+async function stillAllowed(invite: InviteRow): Promise<boolean> {
+  const db = tenantDb(invite.tenant_id);
+  const find = (id: string) => db.one<{ role: Role; active: boolean }>('members', { id: `eq.${id}`, select: 'role,active' });
+  if (invite.member_id && (await find(invite.member_id))?.role !== invite.role) return false;
+  if (!invite.invited_by) return invite.member_id !== null;
+  const maker = await find(invite.invited_by);
+  return Boolean(maker?.active && canGrantRole(maker.role, invite.role));
+}
 
 /** Accepts an invite link (name and password), or a password link for an existing member (password only). */
 export async function POST(req: Request) {
@@ -20,7 +31,7 @@ export async function POST(req: Request) {
   if (problem) return fail(problem);
 
   const invite = await systemDb.one<InviteRow>('invites', { token_hash: `eq.${hashToken(token)}` });
-  if (!invite || invite.accepted_at || new Date(invite.expires_at).getTime() < Date.now()) {
+  if (!invite || invite.accepted_at || new Date(invite.expires_at).getTime() < Date.now() || !(await stillAllowed(invite))) {
     return fail('This invite link has expired or was already used. Ask the owner for a new one.', 410);
   }
   if (invite.member_id) {

@@ -2,7 +2,7 @@
 
 Use a new Supabase project and a new Vercel project for this product only. Vercel needs a Pro plan: the queue runs every minute, and the Hobby plan allows one cron run a day.
 
-1. **Database.** Create the Supabase project near most customers. In its SQL editor run `supabase/migrations/0001_foundation.sql`, then `0002_product.sql`. Or use the CLI: `supabase link`, then `supabase db push`.
+1. **Database.** Create the Supabase project near most customers. In its SQL editor run every file in `supabase/migrations/`, in number order. Or use the CLI: `supabase link`, then `supabase db push`.
 2. **Code.** Commit and push this folder to a private Git repository. Import it in Vercel as a Next.js project; the defaults are right. Set the function region next to the Supabase region.
 3. **Settings.** Add every "Required" value from `.env.example` in Vercel for Production. Generate the two bearer secrets and the encryption key fresh; do not reuse values from another MTK product. Leave `ANTHROPIC_API_KEY` empty at first.
 4. **Deploy**, add the domain, set `APP_URL` to it, and deploy again. The public pages read `CONTACT_EMAIL` while building, so changing it needs a new deployment too.

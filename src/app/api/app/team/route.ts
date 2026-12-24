@@ -89,6 +89,10 @@ export function PATCH(req: Request) {
     if (!Object.keys(patch).length) return fail('Nothing to change.');
     await db.update('members', { id: `eq.${id}` }, patch);
     if (patch.active === false) await db.remove('sessions', { member_id: `eq.${id}` });
+    if (patch.active === false || (patch.role !== undefined && patch.role !== target.role)) {
+      // Links made for them, or by them, were based on the old access.
+      await Promise.all([db.remove('invites', { member_id: `eq.${id}` }), db.remove('invites', { invited_by: `eq.${id}`, accepted_at: 'is.null' })]);
+    }
     await audit(s.tenantId, s.memberId, 'member.updated', id, patch);
     return json({ ok: true });
   });

@@ -52,16 +52,16 @@ export function totp(secretBase32: string, nowMs = Date.now(), digits = 6, stepS
   return String(binary % 10 ** digits).padStart(digits, '0');
 }
 
-/** Current code and one step either side (clock drift). Constant-time compare. */
-export function verifyTotp(secretBase32: string, code: string, nowMs = Date.now(), window = 1): boolean {
+/** The time step a code belongs to, or null if it is wrong. Allows one step either side (clock drift). Constant-time compare. */
+export function totpStep(secretBase32: string, code: string, nowMs = Date.now(), window = 1): number | null {
   const given = code.replace(/\s/g, '');
-  if (!/^\d{6}$/.test(given) || !secretBase32) return false;
-  let ok = false;
+  if (!/^\d{6}$/.test(given) || !secretBase32) return null;
+  let step: number | null = null;
   for (let drift = -window; drift <= window; drift += 1) {
     const expected = totp(secretBase32, nowMs + drift * 30_000);
-    if (timingSafeEqual(Buffer.from(expected), Buffer.from(given))) ok = true;
+    if (timingSafeEqual(Buffer.from(expected), Buffer.from(given))) step = Math.floor(nowMs / 30_000) + drift;
   }
-  return ok;
+  return step;
 }
 
 export function otpauthUrl(secretBase32: string, account: string, issuer = 'MTK Prospect AI'): string {

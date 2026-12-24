@@ -14,8 +14,16 @@ export async function POST(req: Request) {
   const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
   if (!email || !password) return fail('Enter your email and password.');
 
-  if (await rateLimited(`login:${clientIp(req)}:${email}`, 15 * 60_000, 8)) {
-    return fail('Too many attempts. Wait 15 minutes, or ask your owner to reset your password.', 429);
+  // Per person on one network, then per network across accounts, then per account across networks.
+  // The last is high, so locking someone out takes many networks. A blocked network stops before
+  // it can use up the account's allowance.
+  const ip = clientIp(req);
+  const limited =
+    (await rateLimited(`login:${ip}:${email}`, 15 * 60_000, 8)) ||
+    (await rateLimited(`login-ip:${ip}`, 15 * 60_000, 60)) ||
+    (await rateLimited(`login-account:${email}`, 60 * 60_000, 60));
+  if (limited) {
+    return fail('Too many attempts. Wait an hour, or ask your owner to reset your password.', 429);
   }
 
   try {

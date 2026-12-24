@@ -4,7 +4,7 @@ import { autoMap, matchKey, parseProspects, websiteOf } from '../prospect-import
 import { can, canGrantRole } from '../roles';
 import { decryptText, encryptText } from '../server/secretbox';
 import { hashPassword, passwordProblem, verifyPassword } from '../server/passwords';
-import { base32Encode, totp, verifyTotp } from '../server/totp';
+import { base32Encode, totp, totpStep } from '../server/totp';
 import { email, sameOrigin, uuid } from '../validate';
 
 describe('phones', () => {
@@ -97,8 +97,8 @@ describe('sign-in parts', () => {
   it('matches the RFC 6238 test code', () => {
     const secret = base32Encode(Buffer.from('12345678901234567890'));
     expect(totp(secret, 59_000, 8)).toBe('94287082');
-    expect(verifyTotp(secret, totp(secret, 59_000), 59_000)).toBe(true);
-    expect(verifyTotp(secret, '000000', 59_000)).toBe(false);
+    expect(totpStep(secret, totp(secret, 59_000), 59_000)).toBe(1);
+    expect(totpStep(secret, '000000', 59_000)).toBeNull();
   });
   it('checks emails, ids and request origins', () => {
     expect(email(' Sana@Shop.PK ')).toBe('sana@shop.pk');

@@ -120,6 +120,38 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
     expectStatus(await client()('POST', '/api/auth/login', { email: 'mem@example.com', password: PASSWORD }), 401);
     expectStatus(await client()('POST', '/api/auth/login', { email: 'mem@example.com', password: 'another long password' }), 200);
   });
+  await check('links stop working when the access behind them changes', async () => {
+    const tokenOf = (res) => {
+      expectStatus(res, 200);
+      return res.body.link.split('/').pop();
+    };
+    const use = (token) => client()('POST', '/api/auth/invite', { token, name: 'Late Comer', password: PASSWORD });
+    const admin = client();
+    expectStatus(await admin('POST', '/api/auth/invite', { token: tokenOf(await b('POST', '/api/app/team', { email: 'admin@example.com', role: 'admin' })), name: 'Ad Min', password: PASSWORD }), 200);
+    const id = (await b('GET', '/api/app/team')).body.members.find((m) => m.email === 'admin@example.com').id;
+    const made = tokenOf(await admin('POST', '/api/app/team', { email: 'late@example.com', role: 'viewer' }));
+    const reset = tokenOf(await b('POST', '/api/app/team', { resetMemberId: id }));
+    // Changed behind the API: using the link checks the access again.
+    await db.query("update members set role = 'viewer' where id = $1", [id]);
+    expectStatus(await use(made), 410);
+    expectStatus(await use(reset), 410);
+    await db.query("update members set role = 'admin', active = false where id = $1", [id]);
+    expectStatus(await use(made), 410);
+    await db.query('update members set active = true where id = $1', [id]);
+    // Changed through the API: the links are gone.
+    expectStatus(await b('PATCH', '/api/app/team', { memberId: id, role: 'viewer' }), 200);
+    assert.equal((await db.query('select count(*)::int n from invites where accepted_at is null and (member_id = $1 or invited_by = $1)', [id])).rows[0].n, 0);
+    expectStatus(await use(made), 410);
+    expectStatus(await use(reset), 410);
+  });
+  await check('sign-in guesses are limited per network and per account', async () => {
+    const guess = (call, email) => call('POST', '/api/auth/login', { email, password: 'wrong password here' });
+    const one = client();
+    const spray = await Promise.all(Array.from({ length: 62 }, (_, i) => guess(one, `spray${i}@example.com`)));
+    assert.equal(spray.filter((r) => r.status === 429).length, 2);
+    const spread = await Promise.all(Array.from({ length: 62 }, () => guess(client(), 'victim@example.com')));
+    assert.equal(spread.filter((r) => r.status === 429).length, 2);
+  });
   await check('the plan limits seats', async () => {
     expectStatus(await a('POST', '/api/app/team', { email: 'third@example.com', role: 'viewer' }), 200);
     expectStatus(await a('POST', '/api/app/team', { email: 'fourth@example.com', role: 'viewer' }), 402);
@@ -142,12 +174,18 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
   });
   await check('two-step sign-in', async () => {
     const { secret } = (await b('POST', '/api/app/security/totp', { action: 'start' })).body;
-    expectStatus(await b('POST', '/api/app/security/totp', { action: 'enable', secret, code: totp(secret), password: PASSWORD }), 200);
+    expectStatus(await b('POST', '/api/app/security/totp', { action: 'enable', secret, code: totp(secret, Date.now() - 30_000), password: PASSWORD }), 200);
     const again = client();
     const login = await again('POST', '/api/auth/login', { email: 'beta@example.com', password: PASSWORD });
     assert.equal(login.body.next, 'totp');
     expectStatus(await again('GET', '/api/app/prospects'), 401);
-    expectStatus(await again('POST', '/api/auth/totp', { code: totp(secret) }), 200);
+    const code = totp(secret);
+    expectStatus(await again('POST', '/api/auth/totp', { code }), 200);
+    const thief = client();
+    expectStatus(await thief('POST', '/api/auth/login', { email: 'beta@example.com', password: PASSWORD }), 200);
+    expectStatus(await thief('POST', '/api/auth/totp', { code }), 401); // each code works once
+    expectStatus(await again('POST', '/api/app/security/totp', { action: 'disable', code, password: PASSWORD }), 400);
+    expectStatus(await thief('POST', '/api/auth/totp', { code: totp(secret, Date.now() + 30_000) }), 200);
     expectStatus(await again('GET', '/api/app/prospects'), 200);
     expectStatus(await again('POST', '/api/auth/logout'), 200);
     expectStatus(await again('GET', '/api/app/prospects'), 401);

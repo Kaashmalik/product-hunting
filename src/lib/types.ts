@@ -104,7 +104,7 @@ export type ProspectDetails = {
   checking: boolean;
   reviews: Review[];
   deliveries: Delivery[];
-  connections: Connection[];
+  connections: Pick<Connection, 'id' | 'kind' | 'name'>[];
   drafts: DraftRow[];
   concepts: ConceptRow[];
   aiReady: boolean;

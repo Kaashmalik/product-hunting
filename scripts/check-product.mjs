@@ -144,6 +144,7 @@ await withApp(
       for (const url of ['http://crm.example.com', 'https://127.0.0.1/x', 'https://localhost/x', 'https://crm.example.com:8443/', 'nonsense']) expectStatus(await a('POST', '/api/app/connections', { kind: 'webhook', name: 'Bad', url }), 400);
       const seen = JSON.stringify([(await a('GET', '/api/app/connections')).body, (await details(acme.id)).body]);
       assert.ok(!seen.includes(connection.body.signingSecret) && !seen.includes('secret_enc'));
+      assert.deepEqual(Object.keys((await details(acme.id)).body.connections[0]).sort(), ['id', 'kind', 'name']); // the address stays in Settings
       const stored = (await db.query('select secret_enc from connections')).rows[0].secret_enc;
       assert.ok(!stored.includes(connection.body.signingSecret));
       assert.deepEqual((await b('GET', '/api/app/connections')).body.connections, []);

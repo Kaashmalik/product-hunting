@@ -17,7 +17,7 @@ export function GET(req: Request) {
       db.select<Audit>('audits', { ...mine, limit: 5, select: 'id,status,outcome,final_url,note,findings,created_at,finished_at' }),
       db.select<Review>('reviews', { ...mine, limit: 20, select: 'id,decision,reason,note,opportunity,country,created_at,prospect_id,members(name)' }),
       db.select<Delivery>('deliveries', { ...mine, select: 'id,connection_id,status,message,created_at,sent_at' }),
-      db.select<Connection>('connections', { select: 'id,kind,name,url,created_at', order: 'created_at.asc' }),
+      db.select<Pick<Connection, 'id' | 'kind' | 'name'>>('connections', { select: 'id,kind,name', order: 'created_at.asc' }),
       db.select<DraftRow>('drafts', { ...mine, limit: 5, select: 'id,content,evidence,created_at' }),
       db.select<Omit<ConceptRow, 'url'> & { token_enc: string }>('concepts', { ...mine, limit: 10, select: 'id,content,views,expires_at,revoked_at,created_at,token_enc' }),
     ]);

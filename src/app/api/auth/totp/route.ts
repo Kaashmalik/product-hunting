@@ -1,9 +1,9 @@
 import { fail, json, originOk, readJson } from '@/lib/server/api';
-import { systemDb } from '@/lib/server/db';
+import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, clientIp, rateLimited } from '@/lib/server/ops';
 import { decryptText } from '@/lib/server/secretbox';
 import { sessionRow } from '@/lib/server/session';
-import { verifyTotp } from '@/lib/server/totp';
+import { claimTotp } from '@/lib/server/totp-claim';
 
 /** Second step of sign-in: the 6-digit code from the member's authenticator app. */
 export async function POST(req: Request) {
@@ -23,7 +23,9 @@ export async function POST(req: Request) {
 
   const { code } = await readJson(req);
   const secret = row.members?.totp_secret_enc ? decryptText(row.members.totp_secret_enc) : null;
-  if (!secret || typeof code !== 'string' || !verifyTotp(secret, code)) return fail('That code is wrong or expired. Enter the newest code from your app.', 401);
+  if (!secret || typeof code !== 'string' || !(await claimTotp(tenantDb(row.tenant_id), row.member_id, secret, code))) {
+    return fail('That code is wrong, expired or already used. Wait for the next code in your app.', 401);
+  }
 
   await systemDb.update('sessions', { id: `eq.${row.id}` }, { totp_ok: true });
   await audit(row.tenant_id, row.member_id, 'member.signed_in', undefined, { totp: true });
