@@ -161,8 +161,20 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
     expectStatus(await login(), 429);
     expectStatus(await login({ cookie: `${device}x` }), 429);
     expectStatus(await login({ cookie: device }), 200);
+    // The remembered browser has its own cap, so a stolen cookie is no way around the limit.
+    const withCookie = await Promise.all(Array.from({ length: 21 }, () => client()('POST', '/api/auth/login', { email: 'alpha@example.com', password: 'wrong password here' }, { cookie: device })));
+    assert.equal(withCookie.filter((r) => r.status === 429).length, 2);
     const others = await client()('POST', '/api/auth/login', { email: 'mem@example.com', password: 'another long password' });
     expectStatus(await login({ cookie: others.headers.getSetCookie().find((c) => c.startsWith('pr_device=')).split(';')[0] }), 429);
+    // A new password ends remembered browsers.
+    const fresh = (await login({ cookie: device })).status;
+    assert.equal(fresh, 429); // own cap used up above
+    const memCookie = others.headers.getSetCookie().find((c) => c.startsWith('pr_device=')).split(';')[0];
+    const asMem = (cookie) => client()('POST', '/api/auth/login', { email: 'mem@example.com', password: 'another long password' }, { cookie });
+    await Promise.all(Array.from({ length: 62 }, () => guess(client(), 'mem@example.com')));
+    expectStatus(await asMem(memCookie), 200);
+    await db.query("update members set password_hash = (select password_hash from members where email = 'alpha@example.com') where email = 'mem@example.com'");
+    expectStatus(await asMem(memCookie), 429); // back to the shared limit
   });
   await check('the plan limits seats', async () => {
     expectStatus(await a('POST', '/api/app/team', { email: 'third@example.com', role: 'viewer' }), 200);
@@ -194,7 +206,9 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
     const code = totp(secret);
     expectStatus(await again('POST', '/api/auth/totp', { code }), 200);
     const thief = client();
-    expectStatus(await thief('POST', '/api/auth/login', { email: 'beta@example.com', password: PASSWORD }), 200);
+    const half = await thief('POST', '/api/auth/login', { email: 'beta@example.com', password: PASSWORD });
+    expectStatus(half, 200);
+    assert.ok(!half.headers.getSetCookie().some((c) => c.startsWith('pr_device='))); // not before the code
     expectStatus(await thief('POST', '/api/auth/totp', { code }), 401); // each code works once
     expectStatus(await again('POST', '/api/app/security/totp', { action: 'disable', code, password: PASSWORD }), 400);
     expectStatus(await thief('POST', '/api/auth/totp', { code: totp(secret, Date.now() + 30_000) }), 200);

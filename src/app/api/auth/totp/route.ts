@@ -1,5 +1,6 @@
 import { fail, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
+import { rememberDevice } from '@/lib/server/device';
 import { audit, clientIp, rateLimited } from '@/lib/server/ops';
 import { decryptText } from '@/lib/server/secretbox';
 import { sessionRow } from '@/lib/server/session';
@@ -28,6 +29,8 @@ export async function POST(req: Request) {
   }
 
   await systemDb.update('sessions', { id: `eq.${row.id}` }, { totp_ok: true });
+  const member = await tenantDb(row.tenant_id).one<{ id: string; password_hash: string | null }>('members', { id: `eq.${row.member_id}`, select: 'id,password_hash' });
+  if (member) await rememberDevice(member);
   await audit(row.tenant_id, row.member_id, 'member.signed_in', undefined, { totp: true });
   return json({ ok: true, next: '/app/prospects' });
 }

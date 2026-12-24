@@ -39,10 +39,11 @@ export async function POST(req: Request) {
     // A password link: claim it first so it works once, then sign every device out.
     const db = tenantDb(invite.tenant_id);
     if (!(await db.update('invites', { id: `eq.${invite.id}`, accepted_at: 'is.null' }, { accepted_at: new Date().toISOString() })).length) return fail('This link was already used. Ask for a new one.', 410);
-    await db.update('members', { id: `eq.${invite.member_id}` }, { password_hash: await hashPassword(password) });
+    const password_hash = await hashPassword(password);
+    await db.update('members', { id: `eq.${invite.member_id}` }, { password_hash });
     await db.remove('sessions', { member_id: `eq.${invite.member_id}` });
     await audit(invite.tenant_id, invite.member_id, 'member.password_changed', invite.member_id);
-    await rememberDevice(invite.email);
+    await rememberDevice({ id: invite.member_id, password_hash });
     return json({ ok: true, next: '/login' });
   }
   if (!name) return fail('Enter your name.');
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
   }
 
   const db = tenantDb(invite.tenant_id);
-  const [member] = await db.insert<{ id: string; tenant_id: string; totp_secret_enc: string | null }>('members', {
+  const [member] = await db.insert<{ id: string; tenant_id: string; password_hash: string; totp_secret_enc: string | null }>('members', {
     email: invite.email,
     name,
     role: invite.role,
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
   await db.update('invites', { id: `eq.${invite.id}` }, { accepted_at: new Date().toISOString() });
   const { token: sessionToken, expires } = await createSession(member);
   await setSessionCookie(sessionToken, expires);
-  await rememberDevice(invite.email);
+  await rememberDevice(member);
   await audit(invite.tenant_id, member.id, 'member.joined', member.id, { role: invite.role });
   return json({ ok: true, next: '/app/prospects' });
 }
