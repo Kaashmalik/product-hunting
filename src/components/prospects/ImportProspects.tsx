@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { api, Button, Card, ErrorText, Field, Input, Select } from '@/components/ui';
 import { COUNTRIES, COUNTRY_CODES, type Country } from '@/lib/places';
-import { MARKETS, TRADE_IDS, tradeById } from '@/lib/markets';
+import { OsmCredit, SearchFields } from '@/components/SearchFields';
 import { FIELD_LABELS, FIELDS, MAX_FILE_BYTES, type Mapping, type RowNote } from '@/lib/prospect-import';
 import { SOURCE_KINDS, SOURCE_LABELS, type ImportPreview, type ImportResult } from '@/lib/types';
 
@@ -37,6 +37,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState<{ count: number; sourceName: string } | null>(null);
+  const [kind, setKind] = useState('');
   const latest = useRef(0);
 
   async function check(text: string, inCountry: Country, mapping?: Mapping) {
@@ -56,7 +57,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
   }
 
   async function find(form: HTMLFormElement) {
-    const { city, trade } = Object.fromEntries(new FormData(form));
+    const { city, trade, keyword, limit } = Object.fromEntries(new FormData(form));
     const mine = ++latest.current;
     setPreview(null);
     setCsv('');
@@ -64,7 +65,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
     setError(null);
     setBusy(true);
     try {
-      const result = await api<{ csv: string; count: number; sourceName: string }>('/api/app/discover', { method: 'POST', json: { country, city, trade } });
+      const result = await api<{ csv: string; count: number; sourceName: string }>('/api/app/discover', { method: 'POST', json: { country, city, trade, keyword, limit: Number(limit) } });
       if (mine !== latest.current) return;
       setFound(result);
       if (!result.count) return setBusy(false);
@@ -99,7 +100,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
       setDone(
         await api<Done>('/api/app/prospects/import', {
           method: 'POST',
-          json: { csv, country, mapping: preview?.mapping, dryRun: false, sourceKind: f.get('sourceKind'), sourceName: f.get('sourceName'), rightsConfirmed: f.get('rights') === 'on' },
+          json: { csv, country, mapping: preview?.mapping, dryRun: false, sourceKind: f.get('sourceKind'), sourceName: f.get('sourceName'), rightsConfirmed: f.get('rights') === 'on', rightsUntil: f.get('until') },
         }),
       );
     } catch (e) {
@@ -109,16 +110,14 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
     }
   }
 
-  const market = MARKETS[country];
-
   if (done) {
     return (
       <Card title={done.created ? 'Import finished' : 'Nothing new to add'}>
         <p className="text-sm text-fg-muted" role="status">
-          {rows(done.created)} added, {done.duplicates} already in your list, {done.skippedCount} skipped.
+          {rows(done.created)} added, {done.duplicates} already in your list, {done.skippedCount} skipped.{done.suppressed > 0 && ` ${rows(done.suppressed)} left out because they asked not to be contacted.`}
         </p>
         <div className="mt-4 flex gap-3">
-          <Link href="/app/prospects" className="inline-flex h-10 items-center rounded-[10px] bg-cta px-4 text-sm font-semibold text-on-cta hover:bg-cta-hover">
+          <Link href="/app/prospects" className="inline-flex h-10 items-center rounded-lg bg-cta px-4 text-sm font-semibold text-on-cta hover:bg-cta-hover">
             Open prospects
           </Link>
           <Button
@@ -166,33 +165,16 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
             }}
           >
             <h3 className="text-sm font-semibold">Find on OpenStreetMap</h3>
-            <Field label="Trade">
-              <Select name="trade" key={`t${country}`}>
-                {[...new Set([...market.trades, ...TRADE_IDS])].map((id) => (
-                  <option key={id} value={id}>
-                    {tradeById(id)?.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="City">
-              <Select name="city" key={`c${country}`}>
-                {market.cities.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <SearchFields country={country} />
             <Button type="submit" tone="primary" disabled={busy}>
               {busy && !preview && !csv ? 'Searching…' : 'Find businesses'}
             </Button>
             <p className="text-xs text-fg-subtle">
-              Up to 200 businesses within 12 km.{' '}
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">
-                © OpenStreetMap contributors
-              </a>
-              , ODbL.
+              Within 12 km of the centre. To repeat a search every week or month, use{' '}
+              <Link href="/app/runs" className="underline">
+                Searches and checks
+              </Link>
+              . Data from <OsmCredit />, ODbL.
             </p>
           </form>
           <div className="space-y-3 rounded-xl border border-line p-4">
@@ -248,7 +230,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
                 <ErrorText message={preview.problem} />
               ) : (
                 <p className="text-sm" role="status">
-                  <strong>{rows(preview.created)} will be added.</strong> {preview.duplicates} already in your list or repeated in the file, {preview.skippedCount} skipped.
+                  <strong>{rows(preview.created)} will be added.</strong> {preview.duplicates} already in your list or repeated in the file, {preview.skippedCount} skipped.{preview.suppressed > 0 && ` ${rows(preview.suppressed)} left out because they asked not to be contacted.`}
                 </p>
               )}
               {preview.sample.length > 0 && (
@@ -292,7 +274,7 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
                 >
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Where did this list come from?">
-                      <Select name="sourceKind" key={found?.sourceName ?? 'file'} defaultValue={found ? 'openstreetmap' : ''} required>
+                      <Select name="sourceKind" key={found?.sourceName ?? 'file'} defaultValue={found ? 'openstreetmap' : ''} required onChange={(e) => setKind(e.target.value)}>
                         <option value="" disabled>
                           Choose a source
                         </option>
@@ -307,6 +289,11 @@ export default function ImportProspects({ defaultCountry }: { defaultCountry: Co
                       <Input name="sourceName" key={found?.sourceName ?? 'file'} defaultValue={found?.sourceName} required minLength={2} maxLength={120} placeholder="Trade show list, March 2027" />
                     </Field>
                   </div>
+                  {kind === 'licensed' && !found && (
+                    <Field label="Last day you may use it (optional)" hint="From the agreement with the seller. The day after, these prospects are deleted with everything made from them.">
+                      <Input name="until" type="date" className="sm:max-w-48" />
+                    </Field>
+                  )}
                   <label className="flex items-start gap-3 text-sm">
                     <input type="checkbox" name="rights" required className="mt-1 size-4 accent-[var(--brand)]" />
                     We may store and use this list, and it was not copied from Google Maps.

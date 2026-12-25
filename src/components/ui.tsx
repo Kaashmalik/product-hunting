@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 /** Small shared building blocks in the MTK Codex style. */
@@ -21,21 +22,28 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'secondary' | 'ghost' | 'danger'; size?: 'sm' | 'md' };
 
+const TONES = {
+  primary: 'bg-cta text-on-cta hover:bg-cta-hover font-semibold',
+  secondary: 'border border-line-strong bg-elevated hover:bg-muted font-medium',
+  ghost: 'text-fg-muted hover:bg-muted hover:text-fg font-medium',
+  danger: 'border border-attention/40 text-attention hover:bg-attention-soft font-medium',
+};
+const SIZES = { sm: 'h-8 px-3 text-xs', md: 'h-10 px-4 text-sm' };
+const look = (tone: keyof typeof TONES, size: keyof typeof SIZES, className: string) => `inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg transition-[background-color,transform] duration-[120ms] active:scale-[0.98] ${TONES[tone]} ${SIZES[size]} ${className}`;
+
 export function Button({ tone = 'secondary', size = 'md', className = '', ...props }: ButtonProps) {
-  const tones = {
-    primary: 'bg-cta text-on-cta hover:bg-cta-hover font-semibold',
-    secondary: 'border border-line-strong bg-elevated hover:bg-muted font-medium',
-    ghost: 'text-fg-muted hover:bg-muted hover:text-fg font-medium',
-    danger: 'border border-attention/40 text-attention hover:bg-attention-soft font-medium',
-  };
-  const sizes = { sm: 'h-8 px-3 text-xs rounded-lg', md: 'h-10 px-4 text-sm rounded-[10px]' };
   return (
     <button
       type="button"
       {...props}
-      className={`inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-[120ms] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 ${tones[tone]} ${sizes[size]} ${className}`}
+      className={look(tone, size, `disabled:pointer-events-none disabled:opacity-50 ${className}`)}
     />
   );
+}
+
+/** A link that looks like a button, for going somewhere. */
+export function ButtonLink({ tone = 'secondary', size = 'md', className = '', ...props }: React.ComponentProps<typeof Link> & { tone?: keyof typeof TONES; size?: keyof typeof SIZES; className?: string }) {
+  return <Link {...props} className={look(tone, size, className)} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -49,7 +57,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 export const inputClass =
-  'w-full rounded-[10px] border border-line bg-bg px-3 py-2 text-sm outline-none transition placeholder:text-fg-subtle focus:border-brand';
+  'w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none transition placeholder:text-fg-subtle focus:border-brand';
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${inputClass} h-10 ${props.className ?? ''}`} />;
@@ -65,7 +73,7 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
 
 export function Card({ title, actions, children, className = '' }: { title?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`rounded-[20px] border border-line bg-elevated p-5 shadow-card ${className}`}>
+    <section className={`rounded-xl border border-line bg-elevated p-4 sm:p-5 ${className}`}>
       {(title || actions) && (
         <header className="mb-4 flex items-center justify-between gap-3">
           {title && <h2 className="text-base font-semibold">{title}</h2>}
@@ -103,7 +111,7 @@ export function Chip({ tone = 'neutral', children }: { tone?: 'neutral' | 'ai' |
 export function ErrorText({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-[10px] bg-attention-soft px-3 py-2 text-sm text-attention">
+    <p role="alert" className="rounded-lg bg-attention-soft px-3 py-2 text-sm text-attention">
       {message}
     </p>
   );
@@ -153,5 +161,34 @@ export function Logo({ compact = false }: { compact?: boolean }) {
         </span>
       )}
     </span>
+  );
+}
+
+/** Nothing here yet: says so, and offers the one next step. */
+export function Empty({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="px-4 py-12 text-center">
+      <p className="font-display font-semibold">{title}</p>
+      {children && <p className="mx-auto mt-1 max-w-md text-sm text-fg-muted">{children}</p>}
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
+    </div>
+  );
+}
+
+/** How much of a limit is used. Warns at 70%, and says so in words as well as colour. */
+export function UsageBar({ label, used, limit, text }: { label: string; used: number; limit: number; text: string }) {
+  const share = limit > 0 ? used / limit : 1;
+  const note = share >= 1 ? 'Limit reached' : share >= 0.85 ? 'Nearly used up' : share >= 0.7 ? 'Over 70% used' : null;
+  return (
+    <div>
+      <p className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="font-medium">{label}</span>
+        <span className="text-fg-muted">{text}</span>
+      </p>
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)} aria-valuetext={text}>
+        <div className={`h-full rounded-full ${share >= 0.85 ? 'bg-attention' : share >= 0.7 ? 'bg-ai' : 'bg-accent'}`} style={{ width: `${Math.min(100, share * 100)}%` }} />
+      </div>
+      {note && <p className={`mt-1 text-xs font-medium ${share >= 0.85 ? 'text-attention' : 'text-ai'}`}>{note}</p>}
+    </div>
   );
 }

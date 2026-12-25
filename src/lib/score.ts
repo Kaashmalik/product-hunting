@@ -11,6 +11,7 @@ import { COUNTRY_CODES, type Country } from '@/lib/places';
 
 export const SCORE_VERSION = 1;
 export const HIGH_SCORE = 70;
+export const WEIGHTS = { need: 60, fit: 20, reach: 20 } as const;
 
 export type ScoreDetail = { version: number; need: number | null; fit: number; reach: number; reasons: string[]; unknowns: string[] };
 export type Score = { opportunity: number | null; confidence: number; detail: ScoreDetail };
@@ -67,7 +68,7 @@ export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings:
   if (reach === 10) reasons.push('There is no phone or email for them yet.');
 
   return {
-    opportunity: need === null ? null : Math.round(need * 0.6 + fit * 0.2 + reach * 0.2),
+    opportunity: need === null ? null : Math.round((need * WEIGHTS.need + fit * WEIGHTS.fit + reach * WEIGHTS.reach) / 100),
     confidence,
     detail: { version: SCORE_VERSION, need, fit, reach, reasons, unknowns },
   };

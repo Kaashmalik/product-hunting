@@ -98,7 +98,7 @@ export default function TeamSection({ me, myRole }: { me: string; myRole: Role }
             {data.invites.map((i) => (
               <li key={i.id} className="flex items-center gap-3 py-3 text-sm">
                 <span className="flex-1 truncate text-fg-muted">{i.email}</span>
-                <Chip tone="brand">Invited · {i.role}</Chip>
+                <Chip tone="brand">Invited as {i.role}</Chip>
               </li>
             ))}
           </ul>

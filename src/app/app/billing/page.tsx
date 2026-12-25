@@ -1,4 +1,4 @@
-import { Card, Chip, PageHeader } from '@/components/ui';
+import { Card, Chip, PageHeader, UsageBar } from '@/components/ui';
 import { currencyFor, formatMoney, INVOICE_DUE_DAYS, PLANS } from '@/lib/plans';
 import { tenantDb } from '@/lib/server/db';
 import { requirePageSession } from '@/lib/server/session';
@@ -14,7 +14,7 @@ export default async function BillingPage() {
   const now = new Date();
   const month = `gte.${new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()}`;
   const [checks, runs, seats, invoices] = await Promise.all([
-    db.count('audits', { created_at: month }),
+    db.count('audits', { created_at: month, status: 'neq.cancelled' }),
     db.selectAll<{ status: string; cost_micros: number }>('ai_runs', { created_at: month, select: 'id,status,cost_micros' }),
     db.count('members', { active: 'eq.true' }),
     db.select<InvoiceRow>('invoices', { order: 'period_start.desc', limit: 24 }),
@@ -23,25 +23,23 @@ export default async function BillingPage() {
   const currency = currencyFor(s.tenant.country);
   const spent = runs.reduce((n, r) => n + Number(r.cost_micros), 0) / 1_000_000;
   const howToPay = (process.env.PAYMENT_INSTRUCTIONS || '').trim();
-  const use: [string, string][] = [
-    ['Website checks', `${checks.toLocaleString('en')} of ${plan.audits.toLocaleString('en')}`],
-    ['AI drafts', `${runs.filter((r) => r.status !== 'failed').length} of ${plan.drafts}`],
-    ['AI spending', `$${spent.toFixed(2)} of $${(s.tenant.ai_monthly_cents / 100).toFixed(2)}`],
-    ['Seats', `${seats} of ${plan.seats}`],
+  const drafts = runs.filter((r) => r.status !== 'failed').length;
+  const use = [
+    { label: 'Website checks', used: checks, limit: plan.audits, text: `${checks.toLocaleString('en')} of ${plan.audits.toLocaleString('en')}` },
+    { label: 'AI drafts', used: drafts, limit: plan.drafts, text: `${drafts} of ${plan.drafts}` },
+    { label: 'AI spending', used: spent * 100, limit: s.tenant.ai_monthly_cents, text: `$${spent.toFixed(2)} of $${(s.tenant.ai_monthly_cents / 100).toFixed(2)}` },
+    { label: 'Seats', used: seats, limit: plan.seats, text: `${seats} of ${plan.seats}` },
   ];
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
       <PageHeader title="Billing" description="Your plan, what you used this month, and your invoices." />
       <Card title={`${plan.name} plan`} actions={<Chip tone={s.tenant.plan_status === 'past_due' || s.tenant.plan_status === 'cancelled' ? 'attention' : 'brand'}>{STATUS[s.tenant.plan_status]}</Chip>}>
         <p className="text-sm text-fg-muted">{plan.price[currency] ? `${formatMoney(plan.price[currency], currency)} a month. To change your plan, contact MTK.` : 'Free during the pilot. We will agree a plan with you before anything is charged.'}</p>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-4">
-          {use.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-fg-subtle">{label}</dt>
-              <dd className="font-semibold">{value}</dd>
-            </div>
+        <div className="mt-5 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          {use.map((u) => (
+            <UsageBar key={u.label} {...u} />
           ))}
-        </dl>
+        </div>
       </Card>
       <Card title="Invoices">
         {invoices.length === 0 ? (
@@ -53,8 +51,8 @@ export default async function BillingPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{i.number}</span>
                   <span className="text-xs text-fg-subtle">
-                    {i.lines.map((l) => `${l.label}: ${formatMoney(l.amount, i.currency)}`).join(' · ')}
-                    {i.status === 'open' && ` · Due ${day(new Date(Date.parse(i.created_at) + INVOICE_DUE_DAYS * 86_400_000).toISOString())}`}
+                    {i.lines.map((l) => `${l.label}: ${formatMoney(l.amount, i.currency)}`).join(', ')}
+                    {i.status === 'open' && `. Due ${day(new Date(Date.parse(i.created_at) + INVOICE_DUE_DAYS * 86_400_000).toISOString())}`}
                   </span>
                 </span>
                 <span className="font-semibold">{formatMoney(i.total, i.currency)}</span>

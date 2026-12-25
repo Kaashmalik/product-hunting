@@ -5,7 +5,7 @@ import { api, Button, Card, Chip, ErrorText, Field, Input, Select, Skeleton } fr
 import type { Connection } from '@/lib/types';
 
 /** Where accepted prospects can be sent. */
-export default function ConnectionsSection() {
+export default function ConnectionsSection({ address }: { address: string }) {
   const [list, setList] = useState<Connection[] | null>(null);
   const [kind, setKind] = useState<Connection['kind']>('mtk_crm');
   const [secret, setSecret] = useState<string | null>(null);
@@ -47,6 +47,13 @@ export default function ConnectionsSection() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">{c.name}</p>
                   <p className="truncate text-xs text-fg-subtle">{c.url}</p>
+                  {c.kind === 'webhook' && (
+                    <details className="mt-1 text-xs text-fg-muted">
+                      <summary className="cursor-pointer py-1">Let this CRM report deal stages back</summary>
+                      <p className="mt-1">Send signed events, using the same signing secret, to:</p>
+                      <code className="mt-1 block break-all rounded-lg bg-muted px-2 py-1.5">{`${address}/api/crm/events/${c.id}`}</code>
+                    </details>
+                  )}
                 </div>
                 <Chip>{c.kind === 'mtk_crm' ? 'MTK CRM' : 'Webhook'}</Chip>
                 {confirming === c.id ? (

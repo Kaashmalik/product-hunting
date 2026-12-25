@@ -41,6 +41,7 @@ export function POST(req: Request) {
       return json({ ok: true });
     }
     if (body.action === 'disable') {
+      if (s.tenant.require_two_step) return fail('Your company requires two-step sign-in, so it cannot be turned off. The owner can change that in Settings.', 409);
       const secret = me.totp_secret_enc ? decryptText(me.totp_secret_enc) : null;
       if (!secret || !(await claimTotp(db, s.memberId, secret, code))) return fail('That code is wrong or already used. Wait for the next code in your app.');
       await db.update('members', { id: `eq.${s.memberId}` }, { totp_secret_enc: null });
@@ -49,5 +50,5 @@ export function POST(req: Request) {
       return json({ ok: true });
     }
     return fail('Unknown action.');
-  });
+  }, { settingUp: true });
 }

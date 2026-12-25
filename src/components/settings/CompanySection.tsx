@@ -6,7 +6,7 @@ import { api, Button, Card, ErrorText, Field, Input, Select, Textarea, Toast } f
 import { COUNTRIES, COUNTRY_CODES } from '@/lib/places';
 import type { Tenant } from '@/lib/types';
 
-export default function CompanySection({ tenant, isOwner }: { tenant: Tenant; isOwner: boolean }) {
+export default function CompanySection({ tenant, isOwner, hasTwoStep }: { tenant: Tenant; isOwner: boolean; hasTwoStep: boolean }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -17,6 +17,7 @@ export default function CompanySection({ tenant, isOwner }: { tenant: Tenant; is
     setError(null);
     const values: Record<string, unknown> = Object.fromEntries(new FormData(form));
     for (const key of ['ai_daily_cents', 'ai_monthly_cents']) if (key in values) values[key] = Math.round(Number(values[key]) * 100);
+    if (isOwner && (hasTwoStep || tenant.require_two_step)) values.require_two_step = values.require_two_step === 'on';
     try {
       await api('/api/app/settings', { method: 'PATCH', json: values });
       setToast('Settings saved.');
@@ -74,6 +75,15 @@ export default function CompanySection({ tenant, isOwner }: { tenant: Tenant; is
               <Input name="ai_monthly_cents" type="number" min={0} max={10000} step="0.01" required defaultValue={tenant.ai_monthly_cents / 100} />
             </Field>
           </div>
+        )}
+        {isOwner && (
+          <label className="flex items-start gap-3 border-t border-line pt-4 text-sm">
+            <input type="checkbox" name="require_two_step" defaultChecked={tenant.require_two_step} disabled={!hasTwoStep && !tenant.require_two_step} className="mt-0.5 size-4 accent-[var(--brand)]" />
+            <span>
+              <span className="block font-medium">Everyone must use two-step sign-in</span>
+              <span className="text-fg-muted">{hasTwoStep || tenant.require_two_step ? 'People without it are asked to set it up before they can continue.' : 'Turn it on for yourself first, under My account.'}</span>
+            </span>
+          </label>
         )}
         <ErrorText message={error} />
         <Button tone="primary" type="submit" disabled={busy}>

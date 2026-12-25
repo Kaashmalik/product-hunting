@@ -16,7 +16,7 @@ export default async function ResultsPage() {
   const db = tenantDb(s.tenantId);
   const [reviews, audits, accepted] = await Promise.all([
     db.selectAll<Review>('reviews', { select: 'id,prospect_id,decision,opportunity,country,created_at', order: 'created_at.desc,id.desc' }),
-    db.selectAll<{ prospect_id: string; outcome: AuditOutcome | null; status: string; prospects: { country: string | null } | null }>('audits', { status: 'neq.queued', select: 'id,prospect_id,outcome,status,prospects(country)', order: 'created_at.desc,id.desc' }),
+    db.selectAll<{ prospect_id: string; outcome: AuditOutcome | null; status: string; prospects: { country: string | null } | null }>('audits', { status: 'in.(done,failed)', select: 'id,prospect_id,outcome,status,prospects(country)', order: 'created_at.desc,id.desc' }),
     db.selectAll<{ outcome: Outcome }>('prospects', { status: 'eq.qualified', select: 'id,outcome' }),
   ]);
   const quality = reviewQuality(reviews);

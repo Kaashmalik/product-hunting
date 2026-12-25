@@ -26,3 +26,14 @@ export async function rescoreAll(tenantId: string): Promise<number> {
   }
   return prospects.length;
 }
+
+/** Scores one prospect again after its details changed. Nothing happens until its website was checked. */
+export async function scoreAgain(tenantId: string, prospectId: string): Promise<void> {
+  const db = tenantDb(tenantId);
+  const p = await db.one<Row>('prospects', { id: `eq.${prospectId}`, select: 'id,country,trade,phone_e164,email,audit_id' });
+  if (!p?.audit_id) return;
+  const [offers, a] = await Promise.all([db.select<Offer>('offers'), db.one<{ outcome: AuditOutcome; findings: Finding[] }>('audits', { id: `eq.${p.audit_id}`, select: 'outcome,findings' })]);
+  if (!a) return;
+  const s = scoreProspect(p, a.outcome, a.findings, offers);
+  await db.update('prospects', { id: `eq.${p.id}` }, { opportunity: s.opportunity, confidence: s.confidence, score_detail: s.detail });
+}

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { LOOKS, type Concept } from '@/lib/concept';
 import { systemDb } from '@/lib/server/db';
 import { rateLimited } from '@/lib/server/ops';
+import { pausedMessage } from '@/lib/server/switches';
 import { hashToken } from '@/lib/server/session';
 
 export const metadata: Metadata = { title: 'Website concept', description: 'A private design concept.', robots: { index: false, follow: false }, referrer: 'no-referrer', openGraph: { title: 'Website concept', description: 'A private design concept.' } };
@@ -16,6 +17,7 @@ export default async function ConceptPage({ params }: { params: Promise<{ token:
   if (!/^[\w-]{40,60}$/.test(token)) notFound();
   const h = await headers();
   if (await rateLimited(`concept:${h.get('x-real-ip') ?? h.get('x-forwarded-for')?.split(',')[0] ?? ''}`, 60_000, 60)) notFound();
+  if (await pausedMessage('concepts')) notFound();
   const page = await systemDb.rpc<Opened | null>('open_concept', { p_hash: hashToken(token) });
   if (!page) notFound();
   const { content: c, business, phone, city, by } = page;

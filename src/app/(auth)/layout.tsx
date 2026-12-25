@@ -8,7 +8,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <Link href="/" className="mb-8 inline-block" aria-label="MTK Prospect AI home">
           <Logo />
         </Link>
-        <div className="rounded-[20px] border border-line bg-elevated p-6 shadow-card sm:p-8">{children}</div>
+        <div className="rounded-xl border border-line bg-elevated p-6 shadow-card sm:p-8">{children}</div>
       </div>
     </main>
   );

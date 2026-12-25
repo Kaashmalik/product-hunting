@@ -1,7 +1,7 @@
 /**
  * Prospect CSV: column matching and row → prospect. Pure and client-safe, so the screen
  * and the API read a file the same way. The database decides what is a duplicate
- * (import_prospects in 0001_foundation.sql), using the keys worked out here.
+ * (import_prospects in 0004_workspace.sql), using the keys worked out here.
  * Header names and the shared-host rule are adapted from MTK Codex lead-import.ts and dedupe.ts.
  */
 

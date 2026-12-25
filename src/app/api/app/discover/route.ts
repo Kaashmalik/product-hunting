@@ -1,10 +1,8 @@
-import { MARKETS, tradeById } from '@/lib/markets';
-import { COUNTRY_CODES } from '@/lib/places';
 import { fail, json, planBlock, readJson, withMember } from '@/lib/server/api';
-import { userAgent } from '@/lib/server/audit-run';
-import { findBusinesses } from '@/lib/server/discover';
+import { tenantDb } from '@/lib/server/db';
 import { logError, rateLimited } from '@/lib/server/ops';
-import { oneOf } from '@/lib/validate';
+import { cleanSearch, runSearch, searchLabel } from '@/lib/server/search';
+import { pausedMessage } from '@/lib/server/switches';
 
 export const maxDuration = 60;
 
@@ -13,20 +11,21 @@ export function POST(req: Request) {
   return withMember(req, 'prospects.write', async (s) => {
     const blocked = planBlock(s);
     if (blocked) return fail(blocked, 402);
-    const body = await readJson(req);
-    const country = oneOf(body.country, COUNTRY_CODES);
-    if (!country) return fail('Choose a country.');
-    const city = MARKETS[country].cities.find((c) => c.id === body.city);
-    const trade = tradeById(typeof body.trade === 'string' ? body.trade : null);
-    if (!city) return fail('Choose a city.');
-    if (!trade) return fail('Choose a trade.');
+    const params = cleanSearch(await readJson(req));
+    if (typeof params === 'string') return fail(params);
+    const paused = await pausedMessage('search');
+    if (paused) return fail(paused, 503);
     // The search server is shared with the whole world: be polite, per company and in total.
     if ((await rateLimited(`discover:${s.tenantId}`, 60 * 60_000, 20)) || (await rateLimited('discover', 60 * 60_000, 100))) return fail('Too many searches this hour. Try again later.', 429);
+    const label = searchLabel(params);
+    const record = (row: Record<string, unknown>) => tenantDb(s.tenantId).insert('runs', { kind: 'search', label, params, created_by: s.memberId, ended_at: new Date().toISOString(), ...row });
     try {
-      const found = await findBusinesses(trade, city, country, userAgent());
-      return json({ ...found, sourceName: `OpenStreetMap: ${trade.label}, ${city.name}`.slice(0, 120) });
+      const found = await runSearch(params);
+      await record({ state: 'succeeded', found: found.count, message: 'Shown for review before importing.' });
+      return json({ ...found, sourceName: `OpenStreetMap: ${label}`.slice(0, 120) });
     } catch (error) {
       await logError('discover', error, s.tenantId);
+      await record({ state: 'failed', message: 'OpenStreetMap was busy.' });
       return fail('OpenStreetMap is busy. Try again in a few minutes.', 502);
     }
   });

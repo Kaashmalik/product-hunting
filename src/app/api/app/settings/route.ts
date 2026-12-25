@@ -2,7 +2,7 @@ import { COUNTRIES, COUNTRY_CODES } from '@/lib/places';
 import { fail, json, readJson, withMember } from '@/lib/server/api';
 import { systemDb } from '@/lib/server/db';
 import { audit } from '@/lib/server/ops';
-import { int, oneOf, text } from '@/lib/validate';
+import { bool, int, oneOf, text } from '@/lib/validate';
 
 export function PATCH(req: Request) {
   return withMember(req, 'settings.manage', async (s) => {
@@ -24,6 +24,13 @@ export function PATCH(req: Request) {
       const value = int(body[key], 0, max);
       if (value === null) return fail(`Enter an AI spending limit between $0 and $${max / 100}.`);
       patch[key] = value;
+    }
+    const twoStep = bool(body.require_two_step);
+    if (twoStep !== null && twoStep !== s.tenant.require_two_step) {
+      if (s.role !== 'owner') return fail('Only the owner can change whether two-step sign-in is required.', 403);
+      if (twoStep && !s.totpEnabled) return fail('Turn on two-step sign-in for yourself first, under My account.', 409);
+      patch.require_two_step = twoStep;
+      await audit(s.tenantId, s.memberId, twoStep ? 'two_step.required' : 'two_step.optional');
     }
     // tenants has no tenant_id column: scope by the session's own tenant id.
     await systemDb.update('tenants', { id: `eq.${s.tenantId}` }, patch);

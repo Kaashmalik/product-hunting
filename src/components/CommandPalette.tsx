@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
+import { useTrap } from '@/components/useTrap';
 
 /** Ctrl/⌘ K opens a jump list (port of MTK Codex `CommandPalette`). Arrows + Enter, Esc closes. */
 
@@ -16,6 +17,8 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTrap(box, open);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,6 +59,7 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
   return (
     <div className="fixed inset-0 z-[60] grid place-items-start bg-black/40 px-4 pt-[15vh]" onClick={() => setOpen(false)} role="presentation">
       <div
+        ref={box}
         className="palette mx-auto w-full max-w-md overflow-hidden rounded-2xl border border-line bg-elevated shadow-xl"
         role="dialog"
         aria-modal="true"
@@ -90,7 +94,7 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
           {results.map((item, i) => (
             <li key={`${item.section}-${item.href}-${item.label}`} role="option" aria-selected={i === active}>
               {(i === 0 || results[i - 1].section !== item.section) && item.section && (
-                <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle">{item.section}</p>
+                <p className="px-3 pb-1 pt-2 text-xs font-medium text-fg-subtle">{item.section}</p>
               )}
               <button
                 onClick={() => go(item)}

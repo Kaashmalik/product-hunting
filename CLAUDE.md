@@ -4,7 +4,7 @@
 
 Read README.md first. Rules that are easy to break:
 
-- **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, cron and staff routes. A new table needs row security and grants in its migration, and a two-company test in `scripts/check-product.mjs`.
+- **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, `platform_switches`, cron, staff routes, and finding the CRM connection that signed an event. A new table needs row security and grants in its migration, and a two-company test in `scripts/check-product.mjs` or `check-workspace.mjs`.
 - **Open outside addresses only through `safeFetch`.** The one exception is the fixed OpenStreetMap server.
 - **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
 - **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.

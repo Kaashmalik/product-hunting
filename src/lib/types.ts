@@ -1,9 +1,11 @@
 /** Row shapes as stored in Postgres. Types only, safe in client components. Never add secret columns here. */
 
 import type { AuditOutcome, Finding } from '@/lib/audit';
+import type { CrmStage } from '@/lib/crm-events';
 import type { Concept } from '@/lib/concept';
 import type { Draft, Evidence } from '@/lib/draft';
 import type { Currency, InvoiceLine, PlanId, PlanStatus } from '@/lib/plans';
+import type { PriceCurrency, Proposal, ProposalState } from '@/lib/proposal';
 import type { ScoreDetail } from '@/lib/score';
 import type { Mapping, ParsedRow, RowNote } from '@/lib/prospect-import';
 
@@ -21,6 +23,7 @@ export type Tenant = {
   sender_address: string | null;
   ai_daily_cents: number;
   ai_monthly_cents: number;
+  require_two_step: boolean;
   created_at: string;
 };
 
@@ -65,14 +68,21 @@ export type Prospect = {
   audit_id: string | null;
   audited_at: string | null;
   outcome: Outcome;
+  tags: string[];
+  assigned_to: string | null;
+  crm_stage: CrmStage | null;
+  crm_stage_at: string | null;
   created_at: string;
-  imports: { source_name: string; source_kind: SourceKind } | null;
+  updated_at: string;
+  imports: { source_name: string; source_kind: SourceKind; rights_until?: string | null } | null;
 };
 
 export type ImportResult = {
   importId: string | null;
   created: number;
   duplicates: number;
+  /** On the do-not-contact list, so left out. */
+  suppressed: number;
   /** The first 20 only. */
   duplicateRows: { line: number; name: string; matches: string }[];
 };
@@ -89,14 +99,20 @@ export type ImportPreview = Omit<ImportResult, 'importId'> & {
   problem: string | null;
 };
 
-export type Offer = { id: string; name: string; description: string; url: string | null; trades: string[]; countries: string[] };
-export type Audit = { id: string; status: 'queued' | 'done' | 'failed'; outcome: AuditOutcome | null; final_url: string | null; note: string | null; findings: Finding[]; created_at: string; finished_at: string | null };
+export type Offer = { id: string; name: string; description: string; url: string | null; trades: string[]; countries: string[]; price_min: number | null; price_max: number | null; currency: PriceCurrency | null };
+export type Audit = { id: string; status: 'queued' | 'done' | 'failed' | 'cancelled'; outcome: AuditOutcome | null; final_url: string | null; note: string | null; findings: Finding[]; pages: string[]; created_at: string; finished_at: string | null };
 export type Review = { id: string; decision: 'accept' | 'reject'; reason: string; note: string | null; opportunity: number | null; country: string | null; created_at: string; prospect_id: string; members: { name: string } | null };
 export type Connection = { id: string; kind: 'mtk_crm' | 'webhook'; name: string; url: string; created_at: string };
 export type Delivery = { id: string; connection_id: string; status: 'pending' | 'sent' | 'failed'; message: string | null; created_at: string; sent_at: string | null };
 export type DraftRow = { id: string; content: Draft; evidence: Evidence[]; created_at: string };
 export type ConceptRow = { id: string; content: Concept; views: number; expires_at: string; revoked_at: string | null; created_at: string; url: string | null };
 export type InvoiceRow = { id: string; number: string; period_start: string; period_end: string; currency: Currency; lines: InvoiceLine[]; total: number; status: 'open' | 'paid' | 'void'; created_at: string };
+
+export type Person = { id: string; name: string };
+export type Note = { id: string; body: string; member_id: string | null; created_at: string };
+export type Task = { id: string; prospect_id: string; title: string; due_on: string | null; assigned_to: string | null; done_at: string | null; created_at: string; prospects?: { name: string } | null };
+export type SavedView = { id: string; name: string; filters: Record<string, string> };
+export type ProposalRow = { id: string; prospect_id: string; content: Proposal; state: ProposalState; version: number; created_by: string | null; approved_by: string | null; approved_at: string | null; created_at: string; updated_at: string; prospects?: { name: string } | null };
 
 export type ProspectDetails = {
   prospect: Prospect;
@@ -108,4 +124,28 @@ export type ProspectDetails = {
   drafts: DraftRow[];
   concepts: ConceptRow[];
   aiReady: boolean;
+  notes: Note[];
+  tasks: Task[];
+  proposals: Pick<ProposalRow, 'id' | 'content' | 'state' | 'updated_at'>[];
+  /** Everyone who can be given work, plus names for older records. */
+  people: (Person & { active: boolean })[];
+  suppressed: boolean;
+  tagNames: string[];
+};
+
+export type Overview = {
+  total: number;
+  added: number;
+  checked: number;
+  reviewed: number;
+  accepted: number;
+  aiMicros: number;
+  aiMonthMicros: number;
+  checksMonth: number;
+  toReview: number;
+  unchecked: number;
+  proposalsWaiting: number;
+  sendsFailed: number;
+  offers: number;
+  weeks: { start: string; added: number; accepted: number }[];
 };

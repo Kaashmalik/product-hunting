@@ -6,13 +6,14 @@ import { tenantDb } from '@/lib/server/db';
 import { audit, logError } from '@/lib/server/ops';
 import { rescoreAll } from '@/lib/server/scoring';
 import type { Offer } from '@/lib/types';
-import { oneOf, text, uuid } from '@/lib/validate';
+import { CURRENCIES } from '@/lib/proposal';
+import { int, oneOf, text, uuid } from '@/lib/validate';
 
 export const maxDuration = 60;
 const MAX_OFFERS = 30;
 
 export function GET(req: Request) {
-  return withMember(req, 'prospects.read', async (s) => json({ offers: await tenantDb(s.tenantId).select<Offer>('offers', { select: 'id,name,description,url,trades,countries', order: 'created_at.asc' }) }));
+  return withMember(req, 'prospects.read', async (s) => json({ offers: await tenantDb(s.tenantId).select<Offer>('offers', { select: 'id,name,description,url,trades,countries,price_min,price_max,currency', order: 'created_at.asc' }) }));
 }
 
 const subset = <T extends string>(value: unknown, allowed: readonly T[]): T[] => (Array.isArray(value) ? [...new Set(value.flatMap((v) => oneOf(v, allowed) ?? []))] : []);
@@ -24,7 +25,17 @@ function clean(body: Record<string, unknown>): Omit<Offer, 'id'> | string {
   if (!name) return 'Enter a name of 2 to 120 characters.';
   if (!description) return 'Describe the offer in 5 to 800 characters.';
   if (body.url && (!url || !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url))) return 'Enter a full web address that starts with https://';
-  return { name, description, url, trades: subset(body.trades, TRADE_IDS), countries: subset(body.countries, COUNTRY_CODES) };
+  // A single price is a range with one value. Leaving both empty means no agreed price.
+  const given = (v: unknown) => v !== undefined && v !== null && v !== '';
+  let prices: Pick<Offer, 'price_min' | 'price_max' | 'currency'> = { price_min: null, price_max: null, currency: null };
+  if (given(body.price_min) || given(body.price_max)) {
+    const [low, high] = [int(given(body.price_min) ? body.price_min : body.price_max, 0, 100_000_000_00), int(given(body.price_max) ? body.price_max : body.price_min, 0, 100_000_000_00)];
+    const currency = oneOf(body.currency, CURRENCIES);
+    if (low === null || high === null || high < low) return 'Enter the lowest price first, then the highest.';
+    if (!currency) return 'Choose the currency of the price.';
+    prices = { price_min: low, price_max: high, currency };
+  }
+  return { name, description, url, ...prices, trades: subset(body.trades, TRADE_IDS), countries: subset(body.countries, COUNTRY_CODES) };
 }
 
 /** Offers change how well prospects fit, so scores are worked out again after the answer is sent. */

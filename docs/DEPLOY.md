@@ -15,6 +15,8 @@ Use a new Supabase project and a new Vercel project for this product only. Verce
 6. **Connect the MTK CRM.** In the CRM create a capture token, as for the browser extension. Here, add it under Settings > CRM connections, accept one test business you own, preview, and send it. It should appear once in Raw leads.
 7. **Turn AI on** when ready: set `ANTHROPIC_API_KEY` from a workspace with its own spending limit and redeploy. Drafts use `claude-opus-5-6`, which needs 30-day data retention at Anthropic; the privacy page says so.
 
+**Before real customers join:** do the restore drill in [OPERATIONS.md](OPERATIONS.md).
+
 **Before selling:** confirm the prices in `src/lib/plans.ts`, have the privacy and terms pages read by a lawyer, and set `OVERPASS_URL` to your own or a paid server. The public one is for light use.
 
 **Going back:** in Vercel, promote the previous deployment. Database changes only add things, so older code keeps working. Turn on Supabase backups before real customers join.
