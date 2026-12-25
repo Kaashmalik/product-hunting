@@ -54,6 +54,7 @@ function condition(column, raw, args) {
     const marks = raw.slice(4, -1).split(',').map((v) => `$${args.push(v.replace(/^"|"$/g, ''))}`);
     return `t.${ident(column)} in (${marks.join(', ')})`;
   }
+  if (raw.startsWith('cs.')) return `t.${ident(column)} @> $${args.push(raw.slice(3))}::jsonb`;
   const [, op, value] = /^(eq|neq|gt|gte|lt|lte|is|ilike)\.([\s\S]*)$/.exec(raw) ?? [];
   if (!op) throw new Error(`Unsupported filter: ${raw}`);
   if (op === 'is') {

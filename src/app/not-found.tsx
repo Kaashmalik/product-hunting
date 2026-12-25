@@ -14,10 +14,10 @@ export default function NotFound() {
         <h1 className="text-2xl font-bold">This page does not exist</h1>
         <p className="mt-2 text-fg-muted">Check the link, or go back to your prospects.</p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link href="/app/prospects" className="rounded-[10px] bg-cta px-4 py-2.5 text-sm font-semibold text-on-cta hover:bg-cta-hover">
+          <Link href="/app/prospects" className="rounded-lg bg-cta px-4 py-2.5 text-sm font-semibold text-on-cta hover:bg-cta-hover">
             Open prospects
           </Link>
-          <Link href="/" className="rounded-[10px] border border-line-strong px-4 py-2.5 text-sm font-semibold hover:bg-muted">
+          <Link href="/" className="rounded-lg border border-line-strong px-4 py-2.5 text-sm font-semibold hover:bg-muted">
             Home
           </Link>
         </div>

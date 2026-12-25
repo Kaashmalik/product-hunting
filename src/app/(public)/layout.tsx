@@ -1,23 +1,38 @@
 import Link from 'next/link';
-import { Logo } from '@/components/ui';
+import { ButtonLink, Logo } from '@/components/ui';
+
+const LINKS = [
+  ['/pricing', 'Plans'],
+  ['/security', 'Security'],
+  ['/help', 'Help'],
+] as const;
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-6 py-5">
-        <Link href="/" aria-label="MTK Prospect AI home">
+      <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5">
+        <Link href="/" aria-label="MTK Prospect AI home" className="me-auto">
           <Logo />
         </Link>
-        <Link href="/login" className="inline-flex h-10 items-center rounded-[10px] border border-line-strong px-4 text-sm font-medium hover:bg-muted">
-          Sign in
-        </Link>
+        <nav aria-label="Main" className="order-last flex w-full gap-6 text-sm sm:order-none sm:w-auto">
+          {LINKS.map(([href, label]) => (
+            <Link key={href} href={href} className="py-1 text-fg-muted hover:text-fg">
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <ButtonLink href="/login">Sign in</ButtonLink>
       </header>
       <main className="flex-1">{children}</main>
-      <footer className="mx-auto flex w-full max-w-5xl flex-wrap gap-5 px-6 py-8 text-sm text-fg-muted">
-        <span className="flex-1">MTK Prospect AI by MTK Codex</span>
-        <Link href="/privacy">Privacy</Link>
-        <Link href="/terms">Terms</Link>
-        <Link href="/bot">About our website checks</Link>
+      <footer className="mx-auto w-full max-w-6xl px-6">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line py-8 text-sm text-fg-muted">
+        <span className="w-full sm:w-auto sm:flex-1">MTK Prospect AI by MTK Codex</span>
+        {[...LINKS, ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/bot', 'About our website checks']].map(([href, label]) => (
+          <Link key={href} href={href} className="py-1 hover:text-fg">
+            {label}
+          </Link>
+        ))}
+        </div>
       </footer>
     </div>
   );

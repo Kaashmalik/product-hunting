@@ -2,17 +2,20 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CommandPalette, { PALETTE_EVENT, type PaletteItem } from '@/components/CommandPalette';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/ui';
+import { useTrap } from '@/components/useTrap';
 
-/** Port of MTK Codex `AdminShell`: labelled sections, active bar, user card, Ctrl K, theme and motion. */
+/** Adapted from MTK Codex `AdminShell`: labelled sections, a menu that can be narrow, user card, Ctrl K, theme and motion. */
 
-export type NavItem = { href: string; label: string; icon: IconName; group: 'Work' | 'Admin' };
+export type NavItem = { href: string; label: string; icon: IconName; group: 'Work' | 'Win' | 'Admin' };
 export type ShellUser = { name: string; email: string; role: string; business: string };
 
-const GROUPS: NavItem['group'][] = ['Work', 'Admin'];
+const GROUPS: NavItem['group'][] = ['Work', 'Win', 'Admin'];
+const GROUP_LABELS: Record<NavItem['group'], string> = { Work: 'Find and decide', Win: 'Offer and win', Admin: 'Company' };
+const HOME = '/app';
 
 const initials = (name: string) =>
   name
@@ -22,7 +25,7 @@ const initials = (name: string) =>
     .map((p) => p[0]?.toUpperCase())
     .join('') || 'MP';
 
-function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: string; onNavigate?: () => void }) {
+function NavList({ items, pathname, compact = false, onNavigate }: { items: NavItem[]; pathname: string; compact?: boolean; onNavigate?: () => void }) {
   return (
     <nav aria-label="App sections" className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
       {GROUPS.map((group) => {
@@ -30,23 +33,24 @@ function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: 
         if (!list.length) return null;
         return (
           <div key={group}>
-            <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle">{group}</p>
+            {compact ? <hr className="mx-2 mb-2 border-line first:hidden" /> : <p className="mb-1 px-3 text-xs font-medium text-fg-subtle">{GROUP_LABELS[group]}</p>}
             <ul className="space-y-0.5">
               {list.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const active = pathname === item.href || (item.href !== HOME && pathname.startsWith(`${item.href}/`));
                 return (
                   <li key={item.href}>
                     <Link
                       href={item.href}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
-                      className={`relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition ${
+                      title={compact ? item.label : undefined}
+                      aria-label={compact ? item.label : undefined}
+                      className={`relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${compact ? 'justify-center' : ''} ${
                         active ? 'bg-brand-soft text-brand' : 'text-fg-muted hover:bg-muted hover:text-fg'
                       }`}
                     >
-                      {active && <span className="absolute inset-y-2 start-0 w-0.5 rounded-full bg-brand" aria-hidden />}
                       <Icon name={item.icon} />
-                      <span className="truncate">{item.label}</span>
+                      {!compact && <span className="truncate">{item.label}</span>}
                     </Link>
                   </li>
                 );
@@ -99,7 +103,7 @@ function Preferences() {
   );
 }
 
-function UserCard({ user }: { user: ShellUser }) {
+function UserCard({ user, compact = false }: { user: ShellUser; compact?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function logout() {
@@ -108,23 +112,28 @@ function UserCard({ user }: { user: ShellUser }) {
     router.replace('/login');
     router.refresh();
   }
+  if (compact) {
+    return (
+      <button type="button" onClick={logout} disabled={busy} className="m-3 grid size-10 place-items-center rounded-lg text-fg-subtle hover:bg-attention-soft hover:text-attention" aria-label="Sign out" title="Sign out">
+        <Icon name="logout" />
+      </button>
+    );
+  }
   return (
-    <div className="m-3 rounded-2xl border border-line bg-muted/40 p-2.5">
+    <div className="m-3 rounded-xl border border-line bg-muted/40 p-2.5">
       <div className="flex items-center gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#62d84e] via-[#14a89a] to-[#0b4f6c] text-[11px] font-bold text-white" aria-hidden>
           {initials(user.name)}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-semibold">{user.name}</p>
-          <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
-            {user.role} · {user.business}
-          </p>
+          <p className="truncate text-xs text-fg-subtle">{user.business}</p>
         </div>
         <button type="button" onClick={logout} disabled={busy} className="grid size-8 place-items-center rounded-lg text-fg-subtle hover:bg-attention-soft hover:text-attention" aria-label="Sign out" title="Sign out">
           <Icon name="logout" />
         </button>
       </div>
-      <div className="mt-2 flex justify-end border-t border-line pt-2">
+      <div className="mt-2 flex justify-end border-t border-line pt-2 lg:hidden">
         <Preferences />
       </div>
     </div>
@@ -134,6 +143,23 @@ function UserCard({ user }: { user: ShellUser }) {
 export default function AppShell({ nav, user, actions, children }: { nav: NavItem[]; user: ShellUser; actions: PaletteItem[]; children: React.ReactNode }) {
   const pathname = usePathname();
   const [drawer, setDrawer] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  useTrap(menu, drawer);
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        setCompact(localStorage.getItem('sidebar') === 'small');
+      } catch {}
+    });
+  }, []);
+  function toggleSidebar() {
+    setCompact(!compact);
+    try {
+      localStorage.setItem('sidebar', compact ? 'full' : 'small');
+    } catch {}
+  }
+  const here = [...nav].sort((a, b) => b.href.length - a.href.length).find((i) => pathname === i.href || (i.href !== HOME && pathname.startsWith(`${i.href}/`)));
 
   useEffect(() => {
     if (!drawer) return;
@@ -150,43 +176,54 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
       aria-label="Search and jump (Ctrl K)"
     >
       <Icon name="search" />
-      <span className="flex-1 text-start">Search…</span>
+      <span className="flex-1 text-start">Search or jump to</span>
       <kbd className="rounded border border-line px-1.5 text-[10px]">Ctrl K</kbd>
     </button>
   );
 
   return (
     <div className="min-h-dvh bg-bg lg:flex">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-e border-line bg-elevated lg:flex" aria-label="Navigation">
-        <div className="flex h-16 items-center border-b border-line px-4">
-          <Link href="/app/prospects" aria-label="Prospects">
-            <Logo />
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-elevated focus:px-4 focus:py-2">
+        Skip to the page
+      </a>
+      <aside className={`no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line bg-elevated lg:flex ${compact ? 'w-16' : 'w-60'}`} aria-label="Navigation">
+        <div className={`flex h-16 items-center ${compact ? 'justify-center' : 'px-4'}`}>
+          <Link href="/app" aria-label="Overview">
+            <Logo compact={compact} />
           </Link>
         </div>
-        <div className="px-3 pt-3">{search}</div>
-        <NavList items={nav} pathname={pathname} />
-        <UserCard user={user} />
+        <NavList items={nav} pathname={pathname} compact={compact} />
+        <UserCard user={user} compact={compact} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-line bg-elevated/95 px-4 backdrop-blur lg:hidden">
+        <header className="no-print sticky top-0 z-40 hidden h-16 items-center gap-3 border-b border-line bg-bg/95 px-6 backdrop-blur lg:flex">
+          <button type="button" onClick={toggleSidebar} className="grid size-9 place-items-center rounded-lg text-fg-subtle hover:bg-muted hover:text-fg" aria-label={compact ? 'Widen the menu' : 'Make the menu narrow'} title={compact ? 'Widen the menu' : 'Make the menu narrow'} aria-pressed={compact}>
+            <Icon name="panel" />
+          </button>
+          <span className="text-sm font-medium">{here?.label}</span>
+          <span className="flex-1" />
+          <span className="w-72">{search}</span>
+          <Preferences />
+        </header>
+        <header className="no-print sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-line bg-elevated/95 px-4 backdrop-blur lg:hidden">
           <button type="button" onClick={() => setDrawer(true)} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Open menu" aria-expanded={drawer}>
             <Icon name="menu" className="size-5" />
           </button>
-          <Link href="/app/prospects" className="min-w-0 flex-1" aria-label="Prospects">
+          <Link href="/app" className="min-w-0 flex-1" aria-label="Overview">
             <Logo compact />
           </Link>
           <button type="button" onClick={() => window.dispatchEvent(new Event(PALETTE_EVENT))} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Search and jump">
             <Icon name="search" />
           </button>
         </header>
-        <main className="min-w-0 flex-1">{children}</main>
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">{children}</main>
       </div>
 
       {drawer && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" className="absolute inset-0 bg-black/50" onClick={() => setDrawer(false)} aria-label="Close menu" />
-          <div className="panel-in absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col border-e border-line bg-elevated">
+          <div ref={menu} className="panel-in absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col border-e border-line bg-elevated">
             <div className="flex h-14 items-center justify-between border-b border-line px-4">
               <Logo />
               <button type="button" onClick={() => setDrawer(false)} className="grid size-9 place-items-center rounded-lg border border-line" aria-label="Close menu">

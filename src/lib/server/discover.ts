@@ -9,9 +9,11 @@ import type { Country } from '@/lib/places';
 const RADIUS_M = 12_000;
 export const MAX_RESULTS = 200;
 
-export function overpassQuery(trade: Trade, city: City): string {
-  const parts = trade.osm.map(({ key, values }) => `nwr["name"]["${key}"~"^(${values.join('|')})$"](around:${RADIUS_M},${city.lat},${city.lon});`);
-  return `[out:json][timeout:25];(${parts.join('')});out center ${MAX_RESULTS};`;
+/** `keyword` holds only letters, digits and spaces (see search.ts), so it cannot change the query. */
+export function overpassQuery(trade: Trade, city: City, keyword: string | null = null, limit = MAX_RESULTS): string {
+  const name = keyword ? `["name"~"${keyword}",i]` : '["name"]';
+  const parts = trade.osm.map(({ key, values }) => `nwr${name}["${key}"~"^(${values.join('|')})$"](around:${RADIUS_M},${city.lat},${city.lon});`);
+  return `[out:json][timeout:25];(${parts.join('')});out center ${limit};`;
 }
 
 type Element = { tags?: Record<string, string> };
@@ -26,11 +28,11 @@ export function toCsv(elements: Element[], trade: Trade, city: City, country: Co
   return { csv: ['name,website,phone,email,industry,address,city,region,country', ...rows].join('\n'), count: rows.length };
 }
 
-export async function findBusinesses(trade: Trade, city: City, country: Country, agent: string): Promise<{ csv: string; count: number }> {
+export async function findBusinesses(trade: Trade, city: City, country: Country, agent: string, keyword: string | null = null, limit = MAX_RESULTS): Promise<{ csv: string; count: number }> {
   const res = await fetch((process.env.OVERPASS_URL || '').trim() || 'https://overpass-api.de/api/interpreter', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': agent },
-    body: new URLSearchParams({ data: overpassQuery(trade, city) }),
+    body: new URLSearchParams({ data: overpassQuery(trade, city, keyword, limit) }),
     signal: AbortSignal.timeout(40_000),
     cache: 'no-store',
   });

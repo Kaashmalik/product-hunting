@@ -1,4 +1,5 @@
-import { buildInvoice, currencyFor, isOverdue, previousMonth } from '@/lib/plans';
+import { buildInvoice, currencyFor, isOverdue, planWorks, previousMonth } from '@/lib/plans';
+import type { SavedSearch } from '@/lib/runs';
 import type { Tenant } from '@/lib/types';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, logError } from '@/lib/server/ops';
@@ -49,11 +50,50 @@ export async function planStatuses(now = Date.now()): Promise<number> {
   return changed;
 }
 
+/** Queues every repeating search that is due, half a minute apart: the free map server is shared with the whole world. */
+export async function dueSearches(now = Date.now()): Promise<number> {
+  const due = await systemDb.selectAll<SavedSearch & { tenant_id: string; created_by: string | null }>('searches', { paused: 'eq.false', next_run_at: `lte.${new Date(now).toISOString()}`, order: 'next_run_at.asc,id.asc' });
+  const tenants = new Map((await systemDb.selectAll<Tenant>('tenants')).map((t) => [t.id, t]));
+  let queued = 0;
+  for (const s of due) {
+    const t = tenants.get(s.tenant_id);
+    if (!t || !planWorks(t.plan_status)) continue;
+    const db = tenantDb(s.tenant_id);
+    try {
+      // The date moves first, and only once, so two cron calls cannot both queue it.
+      const moved = await db.update('searches', { id: `eq.${s.id}`, next_run_at: `eq.${s.next_run_at}` }, { next_run_at: new Date(now + s.every_days * DAY - 3_600_000).toISOString() });
+      if (!moved.length) continue;
+      const [run] = await db.insert<{ id: string }>('runs', { kind: 'search', label: s.label, params: s.params, search_id: s.id, created_by: s.created_by });
+      await db.insert('jobs', { kind: 'search', target_id: run.id, run_at: new Date(now + queued * 30_000).toISOString() });
+      queued += 1;
+    } catch (error) {
+      await logError('repeat search', error, s.tenant_id);
+    }
+  }
+  return queued;
+}
+
+/** Deletes prospects from lists whose last day has passed, with everything made from them. */
+export async function expiredLists(now = Date.now()): Promise<number> {
+  const lists = await systemDb.selectAll<{ id: string; tenant_id: string; source_name: string }>('imports', { rights_until: `lt.${new Date(now).toISOString().slice(0, 10)}`, select: 'id,tenant_id,source_name' });
+  let deleted = 0;
+  for (const l of lists) {
+    const db = tenantDb(l.tenant_id);
+    const count = await db.count('prospects', { import_id: `eq.${l.id}` });
+    if (!count) continue;
+    await db.remove('prospects', { import_id: `eq.${l.id}` });
+    await audit(l.tenant_id, 'system', 'list.expired', l.id, { source: l.source_name, deleted: count });
+    deleted += count;
+  }
+  return deleted;
+}
+
 export async function retention(now = Date.now()): Promise<void> {
   const before = (days: number) => `lt.${new Date(now - days * DAY).toISOString()}`;
   await systemDb.remove('audit_log', { at: before(730) });
   await systemDb.remove('error_log', { at: before(90) });
   await systemDb.remove('jobs', { status: 'in.(done,failed)', run_at: before(30) });
+  await systemDb.remove('runs', { created_at: before(365) });
   await systemDb.remove('concepts', { expires_at: before(90) });
   await systemDb.remove('invites', { expires_at: before(30) });
   await systemDb.remove('sessions', { expires_at: before(0) });

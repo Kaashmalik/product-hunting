@@ -2,28 +2,33 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Tokens from MTK Codex, plus `ai` and `attention` from MTK Tijarat. */
+/* Tokens from MTK Codex, plus `ai` and `attention` from MTK Tijarat. Every text colour is at least
+   4.5:1 on every surface and on its own soft tint, in both themes. Shape: 8px controls, 12px panels. */
 :root {
   --bg: #f5f8f7;
   --bg-elevated: #ffffff;
   --bg-muted: #eaf1ef;
   --fg: #032d42;
   --fg-muted: #3f5a66;
-  --fg-subtle: #6d8590;
+  --fg-subtle: #566d78;
   --border: #d8e4e1;
   --border-strong: #bfd1cd;
-  --brand: #12803a;
+  --brand: #0f7033;
   --brand-soft: #e0f5e4;
   --cta: #62d84e;
   --cta-hover: #54c741;
   --on-cta: #032d1a;
-  --accent: #0b8a8a;
+  --accent: #0a7070;
   --accent-soft: #d9f3f1;
-  --ai: #b7791f;
+  --ai: #8a5a12;
   --ai-soft: #fbf1de;
-  --attention: #c2353f;
+  --attention: #b02a35;
   --attention-soft: #f9e4e6;
+  /* Chart series, checked for colour blindness and contrast on this surface. Not for text. */
+  --chart-1: #009688;
+  --chart-2: #b7791f;
   --shadow: 0 1px 2px rgba(3, 45, 66, 0.05), 0 8px 24px rgba(3, 45, 66, 0.07);
+  --hatch: repeating-linear-gradient(135deg, var(--fg-subtle) 0 1.5px, transparent 1.5px 5px);
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: light;
 }
@@ -34,7 +39,7 @@
   --bg-muted: #0a3446;
   --fg: #f1f7f5;
   --fg-muted: #a6bfc6;
-  --fg-subtle: #6f8e98;
+  --fg-subtle: #8fabb4;
   --border: #12404f;
   --border-strong: #1c5466;
   --brand: #7ee36b;
@@ -46,6 +51,8 @@
   --ai-soft: #3a2f15;
   --attention: #f87171;
   --attention-soft: #3d1f27;
+  --chart-1: #16a394;
+  --chart-2: #c98a1e;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
   color-scheme: dark;
 }
@@ -70,6 +77,8 @@
   --color-ai-soft: var(--ai-soft);
   --color-attention: var(--attention);
   --color-attention-soft: var(--attention-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-sora), var(--font-inter), ui-sans-serif, sans-serif;
   --shadow-card: var(--shadow);
@@ -153,4 +162,43 @@ html[data-motion="off"] *::after {
 .skeleton {
   background: linear-gradient(90deg, var(--bg-muted) 25%, var(--bg-elevated) 50%, var(--bg-muted) 75%) 0 0 / 200% 100%;
   animation: shimmer 1.6s linear infinite;
+}
+
+/* The score bar fills once, when it first appears. */
+@keyframes fill-in {
+  from {
+    transform: scaleX(0);
+  }
+}
+.fill-in {
+  transform-origin: left;
+  animation: fill-in 0.32s var(--ease-out) both;
+}
+
+/* Not known: hatched, so it can never be read as zero or as full. */
+.hatch {
+  background: var(--hatch);
+}
+
+/* ---------- Printing a proposal ---------- */
+@media print {
+  @page {
+    margin: 18mm;
+  }
+  html,
+  html.dark {
+    --bg: #fff;
+    --bg-elevated: #fff;
+    --bg-muted: #f3f5f5;
+    --fg: #032d42;
+    --fg-muted: #3f5a66;
+    --fg-subtle: #566d78;
+    --border: #d8e4e1;
+    --border-strong: #bfd1cd;
+    --attention: #b02a35;
+    color-scheme: light;
+  }
+  .no-print {
+    display: none !important;
+  }
 }

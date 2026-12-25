@@ -10,8 +10,8 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
       <PageHeader title="Settings" description="Your company, your CRM and your team." />
-      <CompanySection tenant={s.tenant} isOwner={s.role === 'owner'} />
-      <ConnectionsSection />
+      <CompanySection tenant={s.tenant} isOwner={s.role === 'owner'} hasTwoStep={s.totpEnabled} />
+      <ConnectionsSection address={process.env.APP_URL?.replace(/\/+$/, '') ?? ''} />
       {can(s.role, 'team.manage') && <TeamSection me={s.memberId} myRole={s.role} />}
     </div>
   );

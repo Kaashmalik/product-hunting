@@ -20,8 +20,8 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck`, `npm run lint` | types and style |
-| `npm test` | rules: phones, imports, website findings, scores, AI draft checks, invoices |
-| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, concept pages and billing work. Uses an in-memory database and a stand-in AI server, so it costs nothing |
+| `npm test` | rules: phones, imports, website findings, scores, AI draft checks, proposals, invoices |
+| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, proposals, repeating searches, CRM events, concept pages and billing work. Uses an in-memory database and stand-in AI and map servers, so it costs nothing |
 
 ## Where things are
 
@@ -31,10 +31,12 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | `src/lib/audit.ts`, `score.ts` | website findings and the score. Rules only, no AI |
 | `src/lib/draft.ts`, `server/ai.ts` | AI drafts, the evidence check, spending limits |
 | `src/lib/server/safe-fetch.ts` | the only way to open an address someone else chose |
-| `src/lib/server/jobs.ts` | background queue in Postgres |
+| `src/lib/server/jobs.ts`, `sweeps.ts` | background queue in Postgres, daily work |
+| `src/lib/proposal.ts` | proposal lines and agreed prices |
+| `src/lib/server/switches.ts` | staff switches that pause one kind of work |
 | `src/lib/server/deliver.ts` | MTK CRM and webhook sends |
 | `supabase/migrations/` | database |
 
-More: [deploying](docs/DEPLOY.md), [running it day to day](docs/OPERATIONS.md), [webhook format](docs/WEBHOOK.md).
+More: [the plan and what is built](docs/PLAN-STATUS.md), [deploying](docs/DEPLOY.md), [running it day to day](docs/OPERATIONS.md), [webhook format](docs/WEBHOOK.md).
 
 Parts are adapted from MTK Tijarat (accounts, billing, queue), MTK Codex (website check, safe fetch, CRM form) and mtk-leads (markets). They are copies; those projects are not changed from here.

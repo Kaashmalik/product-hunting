@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { when } from '@/components/prospects/labels';
 import { api, Button, Card, Chip, ErrorText, Field, Input, Textarea } from '@/components/ui';
+import { isStale } from '@/lib/audit';
 import { messageText } from '@/lib/draft';
 import type { DraftRow, ProspectDetails } from '@/lib/types';
 
@@ -31,7 +32,7 @@ export default function DraftCard({ d, canEdit, address, reload }: { d: Prospect
       actions={
         canEdit &&
         d.aiReady && (
-          <Button size="sm" disabled={busy || !d.audit} onClick={write}>
+          <Button size="sm" disabled={busy || !d.audit || isStale(d.audit.finished_at ?? d.audit.created_at)} onClick={write}>
             {busy ? 'Writing…' : draft ? 'Write a new one' : 'Write a draft'}
           </Button>
         )
@@ -41,7 +42,7 @@ export default function DraftCard({ d, canEdit, address, reload }: { d: Prospect
       {draft ? (
         <Shown key={draft.id} draft={draft} country={d.prospect.country} address={address} />
       ) : (
-        <p className="text-sm text-fg-muted">{!d.aiReady ? 'AI drafts are not turned on yet.' : d.audit ? 'A first message and a short proposal, using only what the check found.' : 'Check the website first, so the draft has evidence to use.'}</p>
+        <p className="text-sm text-fg-muted">{!d.aiReady ? 'AI drafts are not turned on yet.' : d.audit ? 'A first message and a short proposal, using only what the check found.' : d.checking ? 'Waiting for the website check.' : 'Check the website first, so the draft has evidence to use.'}</p>
       )}
     </Card>
   );

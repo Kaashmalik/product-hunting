@@ -15,7 +15,7 @@ export type Trade = {
 };
 
 export const TRADES: Trade[] = [
-  { id: 'handyman', label: 'Handyman and home repair', words: /handyman|home (repair|improvement|service)|renovat|remodel|general contractor/i, osm: [{ key: 'craft', values: ['handyman', 'builder', 'carpenter'] }] },
+  { id: 'handyman', label: 'Handyman, garage doors and home repair', words: /handyman|garage door|home (repair|improvement|service)|renovat|remodel|general contractor/i, osm: [{ key: 'craft', values: ['handyman', 'builder', 'carpenter', 'door_construction'] }, { key: 'shop', values: ['doors', 'garage_door'] }] },
   { id: 'electrical', label: 'Electricians and outdoor lighting', words: /electric(al|ian)|lighting/i, osm: [{ key: 'craft', values: ['electrician'] }, { key: 'shop', values: ['lighting'] }] },
   { id: 'appliance', label: 'Appliance repair', words: /appliance/i, osm: [{ key: 'craft', values: ['electronics_repair'] }, { key: 'shop', values: ['appliance', 'repair'] }] },
   { id: 'plumbing', label: 'Plumbing, heating and cooling', words: /plumb|hvac|heating|cooling|air condition/i, osm: [{ key: 'craft', values: ['plumber', 'hvac', 'heating_engineer'] }] },

@@ -7,7 +7,7 @@ type Row = { id: number; actor: string; action: string; target: string | null; d
 const describe = (detail: Record<string, unknown>) =>
   Object.entries(detail)
     .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(' · ')
+    .join(', ')
     .slice(0, 160);
 
 /** Who did what: imports, status changes, team and settings changes. Newest first. */

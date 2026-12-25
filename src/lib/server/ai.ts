@@ -95,7 +95,9 @@ export async function writeDraft(tenant: Tenant, memberId: string, memberName: s
       draft = text ? JSON.parse(text.text) : null;
     } catch {}
   }
-  const problem = draft ? draftProblem(draft, evidence, offered.map((o) => o.id), `${safe(business)} ${safe(offered)} ${safe(sender)}`) : 'The AI did not finish the draft.';
+  // Offer ids are left out: digits inside a random id would let an invented number through.
+  const known = [business, offers.map(({ name, description, url }) => ({ name, description, url })), sender].map(safe).join(' ');
+  const problem = draft ? draftProblem(draft, evidence, offered.map((o) => o.id), known) : 'The AI did not finish the draft.';
   await settle({ ...usage, status: problem ? 'failed' : 'done' });
   if (problem) return { error: `${problem} It was thrown away, so nothing unproven reaches a prospect. Try again.` };
   const [row] = await db.insert<{ id: string }>('drafts', { prospect_id: p.id, ai_run_id: slot.id, created_by: memberId, content: draft as Draft, evidence });

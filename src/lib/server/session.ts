@@ -99,11 +99,16 @@ export async function readSession(): Promise<Session | null> {
   };
 }
 
-/** For pages: sends visitors to sign in, and members without the permission back to the prospect list. */
+/** The company requires two-step sign-in and this person has not set it up. */
+export const needsTwoStep = (s: Session) => s.tenant.require_two_step && !s.totpEnabled;
+
+/** For pages: sends visitors to sign in, and members without the permission back to the overview. */
 export async function requirePageSession(permission?: Permission): Promise<Session> {
   const session = await readSession();
   if (!session) redirect('/login');
-  if (permission && !can(session.role, permission)) redirect('/app/prospects?denied=1');
+  // The shell and My account ask for no permission, so they stay open for setting it up.
+  if (permission && needsTwoStep(session)) redirect('/app/account?setup=1');
+  if (permission && !can(session.role, permission)) redirect('/app?denied=1');
   return session;
 }
 

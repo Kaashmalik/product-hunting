@@ -2,9 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { planWorks } from '@/lib/plans';
 import { can, type Permission } from '@/lib/roles';
 import { sameOrigin } from '@/lib/validate';
-import { DbError } from '@/lib/server/db';
+import { DbError, tenantDb } from '@/lib/server/db';
 import { logError } from '@/lib/server/ops';
-import { readSession, type Session } from '@/lib/server/session';
+import { needsTwoStep, readSession, type Session } from '@/lib/server/session';
 
 /**
  * Wrapper for every /api/app route: signed-in member, permission, CSRF check
@@ -22,10 +22,12 @@ export function originOk(req: Request): boolean {
   return sameOrigin(req.headers.get('origin'), req.headers.get('host'));
 }
 
-export async function withMember(req: Request, permission: Permission, handler: (s: Session) => Promise<Response>): Promise<Response> {
+export async function withMember(req: Request, permission: Permission, handler: (s: Session) => Promise<Response>, { settingUp = false } = {}): Promise<Response> {
   if (!originOk(req)) return fail('This request came from another site. Reload the page and try again.', 403);
   const session = await readSession();
   if (!session) return fail('Your session ended. Sign in again.', 401);
+  // `settingUp`: the route that turns two-step sign-in on must stay open to people who still need to.
+  if (needsTwoStep(session) && !settingUp) return fail('Your company requires two-step sign-in. Turn it on under My account to continue.', 403);
   if (!can(session.role, permission)) return fail('Your role cannot do this. Ask the owner or an admin.', 403);
   try {
     return await handler(session);
@@ -39,6 +41,10 @@ export async function withMember(req: Request, permission: Permission, handler: 
 /** For new work (checks, sends, drafts, concepts): the message to show when the plan is not running, or null. */
 export const planBlock = (s: Session): string | null =>
   planWorks(s.tenant.plan_status) ? null : s.tenant.plan_status === 'past_due' ? 'An invoice is overdue, so new work is paused. Pay it under Billing to continue. You can still read and export everything.' : 'This account is closed. You can still read and export everything.';
+
+/** They asked not to be contacted, themselves or through another record with the same phone, email or website. */
+export const isSuppressed = (s: Session, prospectId: string) => tenantDb(s.tenantId).rpc<boolean>('is_suppressed', { p_prospect: prospectId });
+export const SUPPRESSED = 'They asked not to be contacted, so nothing new can be made for them.';
 
 /** Staff and cron routes: `Authorization: Bearer <secret>`, compared in constant time. */
 export function bearerOk(req: Request, secretEnv: string): boolean {

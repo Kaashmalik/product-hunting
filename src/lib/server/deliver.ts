@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Finding } from '@/lib/audit';
 import type { Prospect } from '@/lib/types';
 import { safeFetch, type SafeFetch } from '@/lib/server/safe-fetch';
@@ -45,6 +45,16 @@ export function sign(secret: string, body: string, now = Date.now()): string {
   const t = Math.floor(now / 1000);
   return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 }
+
+/** Checks a signature made by `sign`, no older or newer than five minutes. */
+export function signatureOk(secret: string, body: string, header: string | null, now = Date.now()): boolean {
+  const [, t, v1] = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(header ?? '') ?? [];
+  if (!t || Math.abs(now / 1000 - Number(t)) > 300) return false;
+  return timingSafeEqual(Buffer.from(v1, 'hex'), createHmac('sha256', secret).update(`${t}.${body}`).digest());
+}
+
+/** Names exactly what a person saw in the preview, so nothing else can be sent on that approval. */
+export const payloadHash = (payload: Record<string, unknown>) => createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 
 export type DeliveryResult = { ok: boolean; retry: boolean; message: string };
 

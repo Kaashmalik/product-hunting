@@ -107,6 +107,8 @@ await withApp(
       expectStatus(await b('POST', '/api/app/drafts', { prospectId: acme.id }), 404);
     });
     await check('invented facts, refusals and outages never become a draft', async () => {
+      // Digits inside a random id are not evidence for "40%".
+      await db.query("update offers set id = '40a40a40-a40a-4a40-8a40-a40a40a40a40' where tenant_id = $1", [alpha]);
       for (const reply of [
         { stop_reason: 'end_turn', draft: good({ summary: 'They lose 40% of customers.' }) },
         { stop_reason: 'end_turn', draft: good({ message: [{ kind: 'fact', text: 'Your site is slow.', evidence: [] }] }) },
@@ -161,7 +163,8 @@ await withApp(
       expectStatus(await send(b), 404);
       // Point the saved address at this computer: the app must refuse to open it.
       await db.query("update connections set url = 'https://127.0.0.1/hook'");
-      const both = await Promise.all([send(a), send(a)]);
+      const seen = { hash: preview.body.hash, sendId: preview.body.sendId };
+      const both = await Promise.all([send(a, seen), send(a, seen)]);
       assert.deepEqual(both.map((x) => x.status).sort(), [200, 409]);
       await until('delivery', async () => (await details(acme.id)).body.deliveries[0].status === 'failed');
       assert.equal((await db.query("select count(*)::int n from jobs where kind = 'delivery'")).rows[0].n, 1);

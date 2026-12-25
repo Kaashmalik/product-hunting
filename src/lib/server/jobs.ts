@@ -1,12 +1,14 @@
 import { MARKETS } from '@/lib/markets';
 import { COUNTRY_CODES } from '@/lib/places';
 import { scoreProspect } from '@/lib/score';
+import type { SearchParams } from '@/lib/runs';
 import type { Offer, Prospect } from '@/lib/types';
 import { oneOf } from '@/lib/validate';
 import { checkWebsite } from '@/lib/server/audit-run';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { deliver, type ConnectionKind } from '@/lib/server/deliver';
 import { logError } from '@/lib/server/ops';
+import { searchAndImport } from '@/lib/server/search';
 import { SafeFetchError } from '@/lib/server/safe-fetch';
 import { decryptText } from '@/lib/server/secretbox';
 
@@ -14,7 +16,7 @@ import { decryptText } from '@/lib/server/secretbox';
  * Background work in Postgres (`jobs`), adapted from MTK Tijarat. Runs right after the request
  * that queued it and again every minute from /api/cron/minute, which picks up anything left.
  */
-type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery'; target_id: string; attempts: number };
+type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery' | 'search'; target_id: string; attempts: number };
 const MAX_ATTEMPTS = 5;
 class Retry extends Error {}
 
@@ -28,18 +30,23 @@ async function runAudit(job: Job): Promise<void> {
   const r = await checkWebsite(p.website, country ? MARKETS[country].whatsapp : false);
   const score = scoreProspect(p, r.outcome, r.findings, await db.select<Offer>('offers'));
   const now = new Date().toISOString();
-  await db.update('audits', { id: `eq.${audit.id}` }, { status: 'done', outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, finished_at: now });
+  // Cancelled or merged away while we were looking: keep nothing.
+  const kept = await db.update('audits', { id: `eq.${audit.id}`, prospect_id: `eq.${p.id}`, status: 'eq.queued' }, { status: 'done', outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, pages: r.pages, finished_at: now });
+  if (!kept.length) return;
   await db.update('prospects', { id: `eq.${p.id}` }, { audit_id: audit.id, audited_at: now, opportunity: score.opportunity, confidence: score.confidence, score_detail: score.detail });
 }
 
-type DeliveryRow = { id: string; status: string; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
+type DeliveryRow = { id: string; prospect_id: string; status: string; prospects: { status: string } | null; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
 
 async function runDelivery(job: Job): Promise<void> {
   const db = tenantDb(job.tenant_id);
-  const row = await db.one<DeliveryRow>('deliveries', { id: `eq.${job.target_id}`, select: 'id,status,payload,connections(kind,url,secret_enc)' });
+  const row = await db.one<DeliveryRow>('deliveries', { id: `eq.${job.target_id}`, select: 'id,prospect_id,status,payload,prospects(status),connections(kind,url,secret_enc)' });
   if (!row || row.status !== 'pending' || !row.connections) return;
-  const secret = decryptText(row.connections.secret_enc);
   const finish = (status: 'sent' | 'failed', message: string) => db.update('deliveries', { id: `eq.${row.id}` }, { status, message, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}) });
+  // Things may have changed since it was queued.
+  if (await db.rpc<boolean>('is_suppressed', { p_prospect: row.prospect_id })) return void (await finish('failed', 'Not sent: they asked not to be contacted.'));
+  if (row.prospects?.status !== 'qualified') return void (await finish('failed', 'Not sent: the prospect is no longer accepted.'));
+  const secret = decryptText(row.connections.secret_enc);
   if (!secret) return void (await finish('failed', 'The saved token cannot be read. Add the connection again in Settings.'));
   const result = await deliver(row.connections.kind, row.connections.url, secret, row.id, row.payload).catch((error) => {
     if (!(error instanceof SafeFetchError)) throw error;
@@ -51,16 +58,32 @@ async function runDelivery(job: Job): Promise<void> {
   throw new Retry(result.message);
 }
 
+async function runSearchJob(job: Job): Promise<void> {
+  const db = tenantDb(job.tenant_id);
+  const run = await db.one<{ id: string; state: string; cancelled_at: string | null; params: SearchParams; created_by: string | null }>('runs', { id: `eq.${job.target_id}`, select: 'id,state,cancelled_at,params,created_by' });
+  if (!run || run.state !== 'queued' || run.cancelled_at) return;
+  const result = await searchAndImport(job.tenant_id, run.created_by, run.params);
+  await db.update('runs', { id: `eq.${run.id}` }, { state: 'succeeded', ...result, ended_at: new Date().toISOString() });
+}
+
+const RUN = { audit: runAudit, delivery: runDelivery, search: runSearchJob };
+/** How each kind of work is marked when every try failed. */
+const GIVE_UP = {
+  audit: ['audits', { status: 'failed', note: 'This did not finish after several tries.' }],
+  delivery: ['deliveries', { status: 'failed', message: 'This did not finish after several tries.' }],
+  search: ['runs', { state: 'failed', message: 'OpenStreetMap did not answer after several tries.' }],
+} as const;
+
 async function runOne(job: Job): Promise<void> {
   try {
-    await (job.kind === 'audit' ? runAudit(job) : runDelivery(job));
+    await RUN[job.kind](job);
     await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: 'done' });
   } catch (error) {
     const final = job.attempts >= MAX_ATTEMPTS;
     await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
     if (final) {
-      const table = job.kind === 'audit' ? 'audits' : 'deliveries';
-      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { status: 'failed', [job.kind === 'audit' ? 'note' : 'message']: 'This did not finish after several tries.' });
+      const [table, patch] = GIVE_UP[job.kind];
+      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { ...patch, ...(job.kind === 'delivery' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
     }
     if (final || !(error instanceof Retry)) await logError(`job ${job.kind}`, error, job.tenant_id);
   }

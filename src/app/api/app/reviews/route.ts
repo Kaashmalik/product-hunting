@@ -1,4 +1,4 @@
-import { fail, json, readJson, withMember } from '@/lib/server/api';
+import { fail, isSuppressed, json, readJson, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { audit } from '@/lib/server/ops';
 import { REVIEW_REASONS } from '@/lib/types';
@@ -20,12 +20,10 @@ export function POST(req: Request) {
     const db = tenantDb(s.tenantId);
     const p = await db.one<{ id: string; opportunity: number | null; country: string | null }>('prospects', { id: `eq.${id}`, select: 'id,opportunity,country' });
     if (!p) return fail('That prospect was not found.', 404);
-    if (decision === 'accept' && (await optedOut(s.tenantId, id))) return fail('They asked not to be contacted, so they cannot be accepted.', 409);
+    if (decision === 'accept' && (await isSuppressed(s, id))) return fail('They asked not to be contacted, so they cannot be accepted. This also covers other records with the same phone, email or website.', 409);
     await db.insert('reviews', { prospect_id: id, member_id: s.memberId, decision, reason, note, opportunity: p.opportunity, country: p.country });
     await db.update('prospects', { id: `eq.${id}` }, { status: decision === 'accept' ? 'qualified' : 'rejected', updated_at: new Date().toISOString() });
     await audit(s.tenantId, s.memberId, `prospect.${decision}ed`, id, { reason });
     return json({ ok: true });
   });
 }
-
-const optedOut = async (tenantId: string, id: string) => Boolean(await tenantDb(tenantId).one('reviews', { prospect_id: `eq.${id}`, reason: 'eq.no_contact', select: 'id' }));

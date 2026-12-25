@@ -1,10 +1,10 @@
 import { bearerOk, fail, json } from '@/lib/server/api';
 import { logError } from '@/lib/server/ops';
-import { monthlyInvoices, planStatuses, retention } from '@/lib/server/sweeps';
+import { dueSearches, expiredLists, monthlyInvoices, planStatuses, retention } from '@/lib/server/sweeps';
 
 export const maxDuration = 60;
 
-/** Once a day (vercel.json): invoices, overdue plans and clearing old records. One failing step does not stop the others. */
+/** Once a day (vercel.json): invoices, overdue plans, repeating searches and clearing old records. One failing step does not stop the others. */
 export async function GET(req: Request) {
   if (!bearerOk(req, 'CRON_SECRET')) return fail('Not allowed.', 401);
   const failed: string[] = [];
@@ -16,6 +16,8 @@ export async function GET(req: Request) {
     });
   const invoices = await step('invoices', () => monthlyInvoices());
   const changed = await step('plan statuses', () => planStatuses());
+  const expired = await step('expired lists', () => expiredLists());
+  const searches = await step('repeat searches', () => dueSearches());
   await step('retention', () => retention());
-  return json({ invoices, changed, failed }, failed.length ? 500 : 200);
+  return json({ invoices, changed, searches, expired, failed }, failed.length ? 500 : 200);
 }
