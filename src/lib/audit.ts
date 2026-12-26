@@ -17,14 +17,20 @@ export type Finding = {
  *   checked, insecure, bad_certificate   there is a website
  *   dead                                 its address does not exist: seen twice, hours apart
  *   verifying                            its address was not found once; a second look is planned
- *   no_website                           our records list none. That is not proof that there is none
+ *   unlisted                             our records list none, and nobody has searched. That says nothing yet
+ *   no_website                           a person searched, wrote down where, and found none (WebsiteSearch)
  *   lookup_failed, provider_unavailable  we could not reach it, or the name service did not answer
  *   not_allowed, unknown                 it does not want to be read, or what we have settles nothing
  * Only a website we saw, 'dead' and 'no_website' get a score.
  */
-export type AuditOutcome = 'checked' | 'insecure' | 'bad_certificate' | 'dead' | 'verifying' | 'no_website' | 'lookup_failed' | 'provider_unavailable' | 'not_allowed' | 'unknown';
+export type AuditOutcome = 'checked' | 'insecure' | 'bad_certificate' | 'dead' | 'verifying' | 'unlisted' | 'no_website' | 'lookup_failed' | 'provider_unavailable' | 'not_allowed' | 'unknown';
 /** One attempt to open a website: what was tried, when, and what came back. */
 export type Look = { at: string; host: string; result: string };
+/** Where a person looked for a website. `told`: the business said so itself. */
+export const SEARCH_PLACES = { web: 'Web search for the name and city', directory: 'Trade or business directory', social: 'Their social media pages', told: 'They told us' } as const;
+export type SearchPlace = keyof typeof SEARCH_PLACES;
+/** One search by a person. `none`: found no website of their own. `unsure`: could not tell. */
+export type WebsiteSearch = { at: string; by: string | null; places: SearchPlace[]; result: 'none' | 'unsure'; note: string | null };
 /** How long after a missing address the second look comes. */
 export const SECOND_LOOK_HOURS = 6;
 
@@ -254,13 +260,58 @@ export function otherPages(html: string, home: string): string[] {
 /** Mailboxes people get from a provider. Any other domain in an email address is probably the business's own. */
 const MAIL_PROVIDERS = /^((gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|mac|proton|protonmail|pm|gmx|zoho|mail|fastmail|hey|yandex)(\.[a-z]{2,3}){1,2}|(comcast|verizon|sbcglobal|bellsouth|cox|charter|earthlink|optonline|btinternet|btconnect|virginmedia|talktalk|ptcl)\.(net|com|net\.pk)|att\.net|sky\.com|ntlworld\.com)$/;
 
+/** The domain of an email address, unless a mail provider's. */
+function ownDomain(email: string | null): string | null {
+  const domain = email?.split('@')[1]?.toLowerCase();
+  return domain && !MAIL_PROVIDERS.test(domain) ? domain : null;
+}
+
+export type NoWebsite = { outcome: 'unlisted' | 'no_website' | 'unknown'; note: string };
+
 /** What an empty website field means for one business. Anything that hints at a website makes it an open question. */
-export function withoutWebsite(p: { email: string | null; website_note: string | null }, namesakeSite: string | null): { outcome: 'no_website' | 'unknown'; note: string } {
+export function withoutWebsite(p: { email: string | null; website_note: string | null }, namesakeSite: string | null): NoWebsite {
   if (p.website_note) return { outcome: 'unknown', note: `The list gave "${p.website_note}" as their website, which is not a web address. Correct it, then check again.` };
-  const domain = p.email?.split('@')[1]?.toLowerCase();
-  if (domain && !MAIL_PROVIDERS.test(domain)) return { outcome: 'unknown', note: `Our records list no website, but their email uses ${domain}, so they may have one there. Look, and add it if it is theirs.` };
+  const domain = ownDomain(p.email);
+  if (domain) return { outcome: 'unknown', note: `Our records list no website, but their email uses ${domain}, so they may have one there. Look, and add it if it is theirs.` };
   if (namesakeSite) return { outcome: 'unknown', note: `Our records list no website, but another business with the same name uses ${namesakeSite}. Check whether they are the same.` };
-  return { outcome: 'no_website', note: 'Our records list no website for them. Nobody has searched for one yet.' };
+  return { outcome: 'unlisted', note: 'Our records list no website for them. Nobody has searched for one yet, so we do not know.' };
+}
+
+export const SOCIAL_ONLY: NoWebsite = { outcome: 'unlisted', note: 'The only web address we have is a social media or directory page. They may have a website of their own too.' };
+
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** A web search and one more place, or the business itself. */
+const thorough = (s: WebsiteSearch) => s.result === 'none' && (s.places.includes('told') || (s.places.includes('web') && s.places.length > 1));
+
+/** What we may say about a business without a website of its own, given what people wrote down. Only the newest search counts, for as long as a check does. */
+export function settleWithoutWebsite(base: NoWebsite, searches: WebsiteSearch[], now = Date.now()): NoWebsite {
+  const last = searches.at(-1);
+  if (!last || isStale(last.at, now)) return base;
+  const when = `${day(last.at)}: ${last.places.map((p) => SEARCH_PLACES[p].toLowerCase()).join(', ')}`;
+  if (!thorough(last)) return { outcome: 'unknown', note: `Someone searched for their website and could not settle it (${when}).` };
+  if (last.places.includes('told')) return { outcome: 'no_website', note: `They told us they have no website of their own (${when}).` };
+  // Something in our records hints at a website, and a search that missed it does not undo that.
+  if (base.outcome === 'unknown') return { outcome: 'unknown', note: `Someone searched and found none (${when}), but: ${base.note}` };
+  return { outcome: 'no_website', note: `Someone searched and found no website of their own (${when}).` };
+}
+
+/** True when an email address on their own domain has turned up since the search. */
+export const contradicted = (outcome: AuditOutcome | null, searches: WebsiteSearch[], email: string | null): boolean => outcome === 'no_website' && !searches.at(-1)?.places.includes('told') && ownDomain(email) !== null;
+
+/** When we last knew this. A search does not get younger because a check ran again. */
+export const evidenceDate = (a: { outcome: AuditOutcome | null; searches: WebsiteSearch[]; finished_at: string | null; created_at: string }): string => (a.outcome === 'no_website' && a.searches.at(-1)?.at) || a.finished_at || a.created_at;
+
+/** Reads a search from a form, or says what is missing. */
+export function cleanSearch(input: Record<string, unknown>): Pick<WebsiteSearch, 'places' | 'result' | 'note'> | string {
+  const given = Array.isArray(input.places) ? input.places : [];
+  const places = (Object.keys(SEARCH_PLACES) as SearchPlace[]).filter((p) => given.includes(p));
+  const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null;
+  if (!places.length || places.length !== new Set(given).size) return 'Tick where you looked.';
+  if (input.result !== 'none' && input.result !== 'unsure') return 'Choose what you found.';
+  if (note && note.length > 500) return 'Keep the note under 500 characters.';
+  const search = { places, result: input.result, note } as const;
+  if (input.result === 'none' && !thorough({ ...search, at: '', by: null })) return places.includes('web') ? 'Look in one more place before you say there is none, or choose "I am not sure".' : 'Do a web search too before you say there is none, or choose "I am not sure".';
+  return search;
 }
 
 /** Social profiles and directories are not a business's own website. */

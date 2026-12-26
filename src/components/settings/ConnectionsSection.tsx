@@ -96,7 +96,7 @@ export default function ConnectionsSection({ address }: { address: string }) {
           <Field label="Name">
             <Input name="name" required minLength={2} maxLength={80} placeholder="Our CRM" />
           </Field>
-          <Field label="Address" hint={kind === 'mtk_crm' ? 'The address you open your CRM at.' : 'We send a signed POST request here for each prospect you choose to send.'}>
+          <Field label="Address" hint={kind === 'mtk_crm' ? 'The address you open your CRM at. Sending there is off for now: both systems must check each other’s do-not-contact list first.' : 'We send a signed POST request here for each prospect you choose to send.'}>
             <Input name="url" type="url" required placeholder="https://" />
           </Field>
           {kind === 'mtk_crm' && (

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import type { Finding } from '@/lib/audit';
+import { MTK_CRM_OFF } from '@/lib/crm-events';
 import { fail, isSuppressed, json, planBlock, readJson, SUPPRESSED, withMember } from '@/lib/server/api';
 import { DbError, tenantDb } from '@/lib/server/db';
 import { buildPayload, payloadHash } from '@/lib/server/deliver';
@@ -39,6 +40,7 @@ export function POST(req: Request) {
     const hash = payloadHash(payload);
     if (body.dryRun === true) return json({ payload, hash, sendId: id });
     if (body.hash !== hash) return fail('This prospect changed since the preview. Preview it again before sending.', 409);
+    if (connection.kind === 'mtk_crm') return fail(MTK_CRM_OFF, 503);
     const paused = await pausedMessage('crm', s.tenantId);
     if (paused) return fail(paused, 503);
 

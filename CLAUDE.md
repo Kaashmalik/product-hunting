@@ -7,7 +7,8 @@ Read README.md first. Rules that are easy to break:
 - **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, `platform_switches`, cron, staff routes, and finding the CRM connection that signed an event. A new table needs row security and grants in its migration, and a two-company test in one of the `scripts/check-*.mjs`.
 - **Open outside addresses only through `safeFetch`.** The exceptions are the fixed OpenStreetMap server and the fixed email providers in `mail.ts`.
 - **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
-- **An empty website field is not proof.** Only two looks hours apart make a website `dead`; checks are finished through `finish_audit`.
+- **An empty website field means unknown and gets no score.** `no_website` needs a search that a person wrote down (`settleWithoutWebsite`, `record_website_search`); the database refuses it otherwise. Only two looks hours apart make a website `dead`; checks are finished through `finish_audit`.
+- **Nothing is sent to the MTK CRM** (`MTK_CRM_OFF`) until both do-not-contact lists are checked right before each send.
 - **A limit that cannot be counted refuses.** Wrap routes outside `withMember` in `guarded`.
 - **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.
 - **Nothing is sent to a prospect by the app.** "Asked not to be contacted" is permanent.

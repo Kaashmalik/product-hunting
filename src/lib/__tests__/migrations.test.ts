@@ -32,6 +32,27 @@ describe('upgrading a database that is in use', () => {
     await db.close();
   }, 60_000);
 
+  it('0012 takes the score from an empty website field, and from nothing else', async () => {
+    const db = new PGlite();
+    await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
+    for (const f of files.filter((f) => f < '0012')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    const id = async (sql: string, args: unknown[] = []) => (await db.query<{ id: string }>(`${sql} returning id`, args)).rows[0].id;
+    const tenant = await id("insert into tenants (name, slug, country, timezone) values ('A', 'a', 'US', 'UTC')");
+    const member = await id("insert into members (tenant_id, email, name, role) values ($1, 'a@example.com', 'A', 'owner')", [tenant]);
+    const list = await id("insert into imports (tenant_id, source_kind, source_name, rights_confirmed_by) values ($1, 'own_list', 'Test list', $2)", [tenant, member]);
+    const detail = { version: 2, need: 90, fit: 100, reach: 75, reasons: ['Our records list no website of their own.', 'You have an offer for this trade and country.'], unknowns: ['Whether they have a website we missed'] };
+    for (const outcome of ['no_website', 'checked', 'dead']) {
+      const p = await id("insert into prospects (tenant_id, import_id, name, name_key, city_key, opportunity, confidence, score_detail, status) values ($1, $2, $3, $3, '', 89, 50, $4, 'qualified')", [tenant, list, outcome, detail]);
+      const a = await id("insert into audits (tenant_id, prospect_id, status, outcome, note, finished_at) values ($1, $2, 'done', $3, 'Kept', now())", [tenant, p, outcome]);
+      await db.query('update prospects set audit_id = $1 where id = $2', [a, p]);
+    }
+    await db.exec(readFileSync(`${DIR}/${files.find((f) => f.startsWith('0012'))}`, 'utf8'));
+    const after = Object.fromEntries((await db.query<{ name: string }>('select p.name, p.opportunity, p.confidence, p.status, p.score_detail as d, a.outcome, a.note, a.searches from prospects p join audits a on a.id = p.audit_id')).rows.map((r) => [r.name, r]));
+    expect(after.no_website).toMatchObject({ opportunity: null, confidence: 0, status: 'qualified', outcome: 'unlisted', note: 'Kept', searches: [], d: { version: 3, need: null, fit: 100, reach: 75, reasons: ['You have an offer for this trade and country.'], unknowns: ['The website: our records list none, and nobody has searched for one'] } });
+    for (const same of ['checked', 'dead']) expect(after[same]).toMatchObject({ opportunity: 89, confidence: 50, outcome: same, d: detail });
+    await db.close();
+  }, 60_000);
+
   it('0010 keeps companies, plans, invoices and switches as they were', async () => {
     const db = new PGlite();
     await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');

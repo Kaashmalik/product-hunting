@@ -124,10 +124,10 @@ export function PUT(req: Request) {
     // Once there is a readable address, what the list said instead no longer matters.
     const website_note = next.website ? null : old.website_note;
     await db.update('prospects', { id: `eq.${id}` }, { ...next, website_note, ...(newSite ? { audit_id: null, audited_at: null, opportunity: null, confidence: null, score_detail: null } : {}), updated_at: new Date().toISOString() });
-    if (!newSite) await scoreAgain(s.tenantId, id);
+    const checkAgain = newSite || (await scoreAgain(s.tenantId, id));
     const changed = Object.keys(next).filter((k) => !k.endsWith('_key') && k !== 'trade' && k !== 'domain' && (old as Record<string, unknown>)[k] !== (next as Record<string, unknown>)[k]);
     await audit(s.tenantId, s.memberId, 'prospect.edited', id, { changed: changed.join(', ') });
-    return json({ ok: true, checkAgain: newSite });
+    return json({ ok: true, checkAgain });
   });
 }
 

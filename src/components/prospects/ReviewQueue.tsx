@@ -132,7 +132,7 @@ export default function ReviewQueue({ canEdit }: { canEdit: boolean }) {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
               <div className="min-w-0 space-y-4">
                 <ScoreCard p={d.prospect} />
-                <WebsiteCard d={d} canEdit={canEdit} onCheck={() => details.act('/api/app/audits', 'POST', { ids: [d.prospect.id] })} />
+                <WebsiteCard key={d.prospect.id} d={d} canEdit={canEdit && !d.suppressed} act={details.act} />
               </div>
               <div className="min-w-0 xl:sticky xl:top-20 xl:self-start">
                 <DecisionCard key={d.prospect.id} d={d} canEdit={canEdit} act={details.act} onDecided={decided} />

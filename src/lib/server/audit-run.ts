@@ -1,4 +1,4 @@
-import { SECOND_LOOK_HOURS, robotsAllows, robotsBlocks, socialPage, type AuditOutcome, type Finding, type Look } from '@/lib/audit';
+import { SECOND_LOOK_HOURS, SOCIAL_ONLY, robotsAllows, robotsBlocks, socialPage, type AuditOutcome, type Finding, type Look } from '@/lib/audit';
 import { PageTooHardError, readPage } from '@/lib/server/page-reader';
 import { SafeFetchError, safeFetch, type SafeFetch, type SafePage } from '@/lib/server/safe-fetch';
 
@@ -29,9 +29,8 @@ export async function checkWebsite(website: string | null, whatsappMarket: boole
   };
   const looks: Look[] = [];
   const result = (outcome: AuditOutcome, note: string | null, finalUrl: string | null = null, findings: Finding[] = [], pages: string[] = []): AuditResult => ({ outcome, note, finalUrl, findings, pages, looks });
-  if (!website) return result('no_website', null);
-  const social = 'Their only web address is a social media or directory page.';
-  if (socialPage(website)) return result('no_website', social, website);
+  if (!website) return result('unlisted', null);
+  if (socialPage(website)) return result(SOCIAL_ONLY.outcome, SOCIAL_ONLY.note, website);
   const agent = userAgent();
   let secure = new URL(website);
   secure.protocol = 'https:';
@@ -92,7 +91,7 @@ export async function checkWebsite(website: string | null, whatsappMarket: boole
     outcome = badCertificate ? 'bad_certificate' : 'insecure';
   }
   const { page, ms } = opened;
-  if (socialPage(page.url)) return result('no_website', social, page.url);
+  if (socialPage(page.url)) return result(SOCIAL_ONLY.outcome, SOCIAL_ONLY.note, page.url);
   if (page.status !== 200) return result('unknown', `The website answered with an error (${page.status}).`, page.url);
   if (!/html/i.test(page.headers['content-type'] ?? 'text/html')) return result('unknown', 'The address does not open a web page.', page.url);
   if (page.url.startsWith('http:') && outcome === 'checked') outcome = 'insecure';

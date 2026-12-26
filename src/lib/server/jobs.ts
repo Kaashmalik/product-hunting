@@ -1,4 +1,4 @@
-import { SECOND_LOOK_HOURS, withoutWebsite, type AuditOutcome } from '@/lib/audit';
+import { SECOND_LOOK_HOURS, settleWithoutWebsite, type AuditOutcome, type WebsiteSearch } from '@/lib/audit';
 import { MARKETS } from '@/lib/markets';
 import { COUNTRY_CODES } from '@/lib/places';
 import { scoreProspect } from '@/lib/score';
@@ -7,7 +7,9 @@ import type { Offer, Prospect } from '@/lib/types';
 import { oneOf } from '@/lib/validate';
 import { checkWebsite } from '@/lib/server/audit-run';
 import { systemDb, tenantDb } from '@/lib/server/db';
+import { MTK_CRM_OFF } from '@/lib/crm-events';
 import { deliver, type ConnectionKind } from '@/lib/server/deliver';
+import { withoutOwnWebsite } from '@/lib/server/no-website';
 import { logError } from '@/lib/server/ops';
 import { searchAndImport } from '@/lib/server/search';
 import { SafeFetchError } from '@/lib/server/safe-fetch';
@@ -36,19 +38,21 @@ async function runAudit(job: Job): Promise<void> {
   if (second && Date.now() < due) return void (await db.insert('jobs', { kind: 'audit', target_id: audit.id, run_at: new Date(due).toISOString() }));
   const country = oneOf(p.country, COUNTRY_CODES);
   const r = await checkWebsite(p.website, country ? MARKETS[country].whatsapp : false);
-  if (!p.website) {
-    const namesake = await db.one<{ domain: string }>('prospects', { name_key: `eq.${p.name_key}`, domain: 'not.is.null', id: `neq.${p.id}`, select: 'domain' });
-    Object.assign(r, withoutWebsite(p, namesake?.domain ?? null));
-  } else if (second && r.outcome === 'verifying') {
+  let searches: WebsiteSearch[] = [];
+  if (r.outcome === 'unlisted') {
+    // What a person found out stays true when a check runs again, until it is as old as a check may be.
+    searches = (p.audit_id ? await db.one<{ searches: WebsiteSearch[] }>('audits', { id: `eq.${p.audit_id}`, select: 'searches' }) : null)?.searches ?? [];
+    Object.assign(r, settleWithoutWebsite(await withoutOwnWebsite(db, p), searches));
+  } else if (p.website && second && r.outcome === 'verifying') {
     Object.assign(r, { outcome: 'dead', note: `${new URL(p.website).hostname} does not exist. We looked twice, at least ${SECOND_LOOK_HOURS} hours apart, with and without www.` });
   }
-  const score = scoreProspect(p, r.outcome, r.findings, await db.select<Offer>('offers'));
+  const score = scoreProspect(p, r.outcome, r.findings, await db.select<Offer>('offers'), searches.at(-1));
   // One step, so nothing is ever half kept. Cancelled or merged away while we were looking: nothing is.
   await db.rpc<boolean>('finish_audit', {
     p_audit: audit.id,
     p_prospect: p.id,
     p_was: second ? 'verifying' : 'queued',
-    p_result: { outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, pages: r.pages, looks: r.looks },
+    p_result: { outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, pages: r.pages, looks: r.looks, searches },
     p_score: score,
     p_look_again: r.outcome === 'verifying' ? new Date(Date.now() + SECOND_LOOK_MS).toISOString() : null,
   });
@@ -64,6 +68,7 @@ async function runDelivery(job: Job): Promise<void> {
   // Things may have changed since it was queued.
   if (await db.rpc<boolean>('is_suppressed', { p_prospect: row.prospect_id })) return void (await finish('failed', 'Not sent: they asked not to be contacted.'));
   if (row.prospects?.status !== 'qualified') return void (await finish('failed', 'Not sent: the prospect is no longer accepted.'));
+  if (row.connections.kind === 'mtk_crm') return void (await finish('failed', MTK_CRM_OFF));
   const secret = decryptText(row.connections.secret_enc);
   if (!secret) return void (await finish('failed', 'The saved token cannot be read. Add the connection again in Settings.'));
   const result = await deliver(row.connections.kind, row.connections.url, secret, row.id, row.payload).catch((error) => {

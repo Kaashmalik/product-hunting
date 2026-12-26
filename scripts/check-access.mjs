@@ -46,12 +46,68 @@ await withApp(
       for (const r of (await db.query('select p.name, p.city, p.opportunity, u.outcome, u.note, u.looks from prospects p join audits u on u.id = p.audit_id')).rows) seen[`${r.name}${r.city === 'Austin' ? ' 2' : ''}`] = r;
       assert.deepEqual(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.outcome])), {
         'Gone Co': 'verifying', 'Back Co': 'verifying', 'Bare Co': 'insecure', 'Broken Co': 'provider_unavailable', 'Moved Co': 'lookup_failed',
-        'Hint Co': 'unknown', 'Odd Co': 'unknown', 'Twin Co': 'insecure', 'Twin Co 2': 'unknown', 'Plain Co': 'no_website',
+        'Hint Co': 'unknown', 'Odd Co': 'unknown', 'Twin Co': 'insecure', 'Twin Co 2': 'unknown', 'Plain Co': 'unlisted',
       });
-      for (const n of ['Gone Co', 'Back Co', 'Broken Co', 'Moved Co', 'Hint Co', 'Odd Co', 'Twin Co 2']) assert.equal(seen[n].opportunity, null, n);
-      assert.ok(seen['Plain Co'].opportunity !== null);
+      for (const n of ['Gone Co', 'Back Co', 'Broken Co', 'Moved Co', 'Hint Co', 'Odd Co', 'Twin Co 2', 'Plain Co']) assert.equal(seen[n].opportunity, null, n);
       assert.equal(seen['Gone Co'].looks.length, 2);
       assert.match(seen['Odd Co'].note, /odd dot com/);
+    });
+    await check('no website counts only after a person searched and wrote it down', async () => {
+      const [plain, hint, bare] = [await find('Plain Co'), await find('Hint Co'), await find('Bare Co')];
+      const write = (p, over = {}, call = a) => call('POST', '/api/app/prospects/search', { prospectId: p.id, places: ['web', 'directory'], result: 'none', ...over });
+      const now = async (n) => { const { audit, prospect } = await details(n); return [audit.outcome, prospect.opportunity === null, prospect.confidence]; };
+      const used = (await a('GET', '/api/app/audits')).body.used;
+      // Not from one place, not without saying where, not for another company, not where a website was seen.
+      for (const over of [{ places: ['web'] }, { places: ['directory', 'social'] }, { places: [] }, { places: ['maps'] }, { result: 'yes' }]) expectStatus(await write(plain, over), 400);
+      expectStatus(await write(plain, {}, b), 404);
+      expectStatus(await write(plain, {}, client()), 401);
+      expectStatus(await write(bare), 409);
+      assert.deepEqual(await now('Plain Co'), ['unlisted', true, 0]);
+      expectStatus(await write(plain, { result: 'unsure', places: ['web'], note: 'Two with this name' }), 200);
+      assert.deepEqual(await now('Plain Co'), ['unknown', true, 0]);
+      expectStatus(await write(plain), 200);
+      assert.deepEqual(await now('Plain Co'), ['no_website', false, 60]);
+      const kept = (await details('Plain Co')).audit.searches;
+      assert.deepEqual(kept.map((x) => [x.result, x.places.length, x.note]), [['unsure', 1, 'Two with this name'], ['none', 2, null]]);
+      assert.ok(kept.every((x) => x.by && !Number.isNaN(Date.parse(x.at))));
+      assert.equal((await one("select count(*)::int n from audit_log where action = 'website.searched'")).n, 2);
+      assert.equal((await a('GET', '/api/app/audits')).body.used, used, 'writing a search down uses nothing of the plan');
+      // Their own email domain hints at a website: a search that missed it changes nothing, their word does.
+      expectStatus(await write(hint), 200);
+      assert.deepEqual(await now('Hint Co'), ['unknown', true, 0]);
+      expectStatus(await write(hint, { places: ['told'] }), 200);
+      assert.deepEqual(await now('Hint Co'), ['no_website', false, 80]);
+      // Two people at once: one is told to look again.
+      assert.deepEqual((await Promise.all([write(plain), write(plain, { places: ['told'] })])).map((r) => r.status).sort(), [200, 409]);
+      assert.equal((await details('Plain Co')).audit.searches.length, 3);
+    });
+    await check('a search is kept by a new check, ages, and ends when something contradicts it', async () => {
+      const plain = await find('Plain Co');
+      const again = async () => { expectStatus(await a('POST', '/api/app/audits', { ids: [plain.id] }), 200); await until('check', async () => (await a('GET', '/api/app/audits')).body.waiting === 0); return details('Plain Co'); };
+      const age = (days) => db.query("update audits set searches = jsonb_set(searches, '{-1,at}', to_jsonb(now() - make_interval(days => $2))) where id = (select audit_id from prospects where id = $1)", [plain.id, days]);
+      const first = await details('Plain Co');
+      const second = await again();
+      assert.notEqual(second.audit.id, first.audit.id);
+      assert.deepEqual([second.audit.outcome, second.audit.searches], ['no_website', first.audit.searches]);
+      // The database itself refuses the claim without a search.
+      await assert.rejects(db.query("update audits set searches = '[]' where id = $1", [second.audit.id]), /audits_no_website_searched/);
+      await assert.rejects(db.query("insert into audits (tenant_id, prospect_id, status, outcome) select tenant_id, id, 'done', 'no_website' from prospects where id = $1", [plain.id]), /audits_no_website_searched/);
+      await age(91);
+      const old = await again();
+      assert.deepEqual([old.audit.outcome, old.prospect.opportunity], ['unlisted', null]);
+      expectStatus(await a('POST', '/api/app/prospects/search', { prospectId: plain.id, places: ['web', 'social'], result: 'none' }), 200);
+      assert.ok((await details('Plain Co')).prospect.opportunity !== null);
+      const edit = (email) => a('PUT', '/api/app/prospects', { id: plain.id, name: 'Plain Co', website: '', phone: '', email, industry: '', address: '', city: 'Reno', region: '', country: 'US' });
+      assert.equal((await edit('plainco@gmail.com')).body.checkAgain, false);
+      assert.ok((await details('Plain Co')).prospect.opportunity !== null);
+      assert.equal((await edit('info@plainco.example.com')).body.checkAgain, true);
+      assert.equal((await details('Plain Co')).prospect.opportunity, null);
+      expectStatus(await a('POST', '/api/app/prospects/search', { prospectId: plain.id, places: ['web', 'social'], result: 'none' }), 409);
+      // Someone who said no is not worked on, by this road either.
+      const hint = await find('Hint Co');
+      expectStatus(await a('POST', '/api/app/reviews', { prospectId: hint.id, decision: 'reject', reason: 'no_contact' }), 200);
+      expectStatus(await a('POST', '/api/app/prospects/search', { prospectId: hint.id, places: ['told'], result: 'none' }), 409);
+      assert.deepEqual((await details('Hint Co')).audit.searches, []);
     });
     await check('only a second look hours later says a website is gone', async () => {
       // Not before its time, however often the clock job runs.

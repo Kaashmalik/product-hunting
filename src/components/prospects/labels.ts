@@ -5,7 +5,8 @@ export const STATUS_LABELS: Record<ProspectStatus, string> = { new: 'New', resea
 export const OUTCOME_LABELS: Record<Outcome, string> = { none: 'Not contacted', contacted: 'Contacted', replied: 'Replied', meeting: 'Meeting', won: 'Won', lost: 'Lost' };
 export const AUDIT_LABELS: Record<AuditOutcome, string> = {
   checked: 'Website checked',
-  no_website: 'No website in our records',
+  unlisted: 'No website in our records',
+  no_website: 'Searched, no website found',
   dead: 'Web address does not exist',
   verifying: 'Not found once, second look planned',
   lookup_failed: 'Could not be reached',

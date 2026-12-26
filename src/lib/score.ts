@@ -5,11 +5,11 @@
  *   reach 20%  whether we have a phone or email
  * Without evidence about the website there is no score, rather than a guess.
  */
-import type { AuditOutcome, Finding } from '@/lib/audit';
+import { settleWithoutWebsite, type AuditOutcome, type Finding, type WebsiteSearch } from '@/lib/audit';
 import { MARKETS } from '@/lib/markets';
 import { COUNTRY_CODES, type Country } from '@/lib/places';
 
-export const SCORE_VERSION = 2;
+export const SCORE_VERSION = 3;
 export const HIGH_SCORE = 70;
 export const WEIGHTS = { need: 60, fit: 20, reach: 20 } as const;
 
@@ -20,6 +20,7 @@ type Subject = { country: string | null; trade: string | null; phone_e164: strin
 type OfferScope = { trades: string[]; countries: string[] };
 
 const UNSETTLED = {
+  unlisted: 'The website: our records list none, and nobody has searched for one',
   not_allowed: 'The website: its robots.txt asks automated tools to stay out',
   verifying: 'The website: its address was not found once, and a second look is planned',
   lookup_failed: 'The website: it could not be reached',
@@ -27,12 +28,15 @@ const UNSETTLED = {
   unknown: 'The website: there is not enough evidence about it',
 } as const;
 
+/** How sure a search that found nothing makes us. A search can always miss one. */
+const searchConfidence = (s: WebsiteSearch) => (s.places.includes('told') ? 80 : s.places.length > 2 ? 70 : 60);
+
 const POINTS = { 1: 5, 2: 12, 3: 25 } as const;
 
 export const offerFits = (o: OfferScope, s: Pick<Subject, 'trade' | 'country'>) =>
   (!o.countries.length || (s.country !== null && o.countries.includes(s.country))) && (!o.trades.length || (s.trade !== null && o.trades.includes(s.trade)));
 
-export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings: Finding[], offers: OfferScope[]): Score {
+export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings: Finding[], offers: OfferScope[], search: WebsiteSearch | null = null): Score {
   const market = MARKETS[(COUNTRY_CODES as string[]).includes(subject.country ?? '') ? (subject.country as Country) : 'US'];
   const reasons: string[] = [];
   const unknowns = findings.filter((f) => f.status === 'unknown').map((f) => f.label);
@@ -42,10 +46,14 @@ export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings:
   let need: number | null = null;
   let confidence = 0;
   if (outcome === 'no_website') {
-    need = market.noWebsiteNeed;
-    confidence = 50;
-    reasons.push('Our records list no website of their own.');
-    unknowns.push('Whether they have a website we missed');
+    // Never from the outcome alone: without a search that settles it, this is an empty field.
+    const known = search && settleWithoutWebsite({ outcome: 'unlisted', note: '' }, [search], Date.parse(search.at));
+    if (search && known?.outcome === 'no_website') {
+      need = market.noWebsiteNeed;
+      confidence = searchConfidence(search);
+      reasons.push(known.note);
+      unknowns.push('Whether they have a website the search missed');
+    } else unknowns.push(UNSETTLED.unlisted);
   } else if (outcome === 'dead') {
     need = 95;
     confidence = 85;

@@ -56,11 +56,20 @@ await withApp(
       assert.equal(res.body.queued, 4);
       await until('checks', async () => (await a('GET', '/api/app/audits')).body.waiting === 0);
       const d = (await details(acme.id)).body;
-      assert.equal(d.audit.outcome, 'no_website');
-      assert.ok(d.prospect.opportunity > 70);
-      assert.ok(d.prospect.score_detail.unknowns.length > 0);
+      assert.equal(d.audit.outcome, 'unlisted');
+      assert.deepEqual([d.prospect.opportunity, d.prospect.confidence], [null, 0], 'an empty website field is not an opportunity');
+      // A draft has nothing true to say yet, and must not cost anything.
+      expectStatus(await a('POST', '/api/app/offers', { name: 'Later', description: 'Not for them.', trades: ['food'], countries: ['US'] }), 200);
+      expectStatus(await a('POST', '/api/app/drafts', { prospectId: acme.id }), 409);
+      assert.equal((await db.query('select count(*)::int n from ai_runs')).rows[0].n, 0);
+      await a('DELETE', '/api/app/offers', { id: (await a('GET', '/api/app/offers')).body.offers[0].id });
       const pk = await find('lahore');
-      assert.ok(pk.opportunity < d.prospect.opportunity, 'no website counts for less in Pakistan');
+      for (const p of [acme, pk]) expectStatus(await a('POST', '/api/app/prospects/search', { prospectId: p.id, places: ['web', 'directory'], result: 'none' }), 200);
+      const after = (await details(acme.id)).body;
+      assert.equal(after.audit.outcome, 'no_website');
+      assert.ok(after.prospect.opportunity > 70);
+      assert.ok(after.prospect.score_detail.unknowns.length > 0);
+      assert.ok((await find('lahore')).opportunity < after.prospect.opportunity, 'no website counts for less in Pakistan');
       expectStatus(await a('POST', '/api/app/audits', { unchecked: true }), 400);
     });
     await check('the monthly check limit holds, also for requests at the same moment', async () => {
@@ -149,6 +158,27 @@ await withApp(
       const stored = (await db.query('select secret_enc from connections')).rows[0].secret_enc;
       assert.ok(!stored.includes(connection.body.signingSecret));
       assert.deepEqual((await b('GET', '/api/app/connections')).body.connections, []);
+    });
+    await check('nothing is sent to the MTK CRM while the do-not-contact lists are not compared', async () => {
+      const crm = await a('POST', '/api/app/connections', { kind: 'mtk_crm', name: 'MTK CRM', url: 'https://crm.example.com', token: 'a-token-that-is-long-enough' });
+      expectStatus(crm, 200);
+      await db.query("update prospects set status = 'qualified' where id = $1", [acme.id]);
+      const to = (over) => a('POST', '/api/app/deliveries', { prospectId: acme.id, connectionId: crm.body.id, ...over });
+      const { hash, sendId } = (await to({ dryRun: true })).body;
+      const refused = await to({ hash, sendId });
+      expectStatus(refused, 503);
+      assert.match(refused.body.error, /do-not-contact/);
+      assert.equal((await db.query('select count(*)::int n from deliveries')).rows[0].n, 0);
+      // One that was already waiting does not leave either.
+      await db.query("insert into deliveries (id, tenant_id, connection_id, prospect_id, payload) values ($1, $2, $3, $4, '{}')", [sendId, alpha, crm.body.id, acme.id]);
+      await db.query("insert into jobs (tenant_id, kind, target_id) values ($1, 'delivery', $2)", [alpha, sendId]);
+      expectStatus(await staff('GET', '/api/cron/minute', undefined, CRON), 200);
+      const [row] = (await db.query('select status, message from deliveries')).rows;
+      assert.equal(row.status, 'failed');
+      assert.match(row.message, /do-not-contact/);
+      expectStatus(await a('DELETE', '/api/app/connections', { id: crm.body.id }), 200);
+      await db.query("delete from jobs where kind = 'delivery'");
+      await db.query("update prospects set status = 'new' where id = $1", [acme.id]);
     });
     const send = (call, over = {}) => call('POST', '/api/app/deliveries', { prospectId: acme.id, connectionId: connection.body.id, ...over });
     await check('only accepted prospects can be sent, once, with a preview', async () => {

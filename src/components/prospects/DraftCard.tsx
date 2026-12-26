@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { when } from '@/components/prospects/labels';
 import { api, Button, Card, Chip, ErrorText, Field, Input, Textarea } from '@/components/ui';
-import { isStale } from '@/lib/audit';
+import { evidenceDate, isStale } from '@/lib/audit';
 import { messageText } from '@/lib/draft';
 import type { DraftRow, ProspectDetails } from '@/lib/types';
 
@@ -32,7 +32,7 @@ export default function DraftCard({ d, canEdit, address, reload }: { d: Prospect
       actions={
         canEdit &&
         d.aiReady && (
-          <Button size="sm" disabled={busy || !d.audit || isStale(d.audit.finished_at ?? d.audit.created_at)} onClick={write}>
+          <Button size="sm" disabled={busy || !d.audit || isStale(evidenceDate(d.audit))} onClick={write}>
             {busy ? 'Writing…' : draft ? 'Write a new one' : 'Write a draft'}
           </Button>
         )

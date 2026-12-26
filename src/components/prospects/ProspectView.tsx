@@ -12,6 +12,7 @@ import NotesAndTasks from '@/components/prospects/NotesAndTasks';
 import { useDetails } from '@/components/prospects/useDetails';
 import { useRouter } from 'next/navigation';
 import { api, Button, ButtonLink, Card, Chip, ErrorText, PageHeader, Skeleton } from '@/components/ui';
+import { MTK_CRM_OFF } from '@/lib/crm-events';
 import { COUNTRIES, COUNTRY_CODES } from '@/lib/places';
 import { price, PROPOSAL_LABELS, total } from '@/lib/proposal';
 import type { ProspectDetails } from '@/lib/types';
@@ -50,7 +51,7 @@ export default function ProspectView({ id, canEdit, canDelete, canSetUp, address
             {tab === 'evidence' && (
               <>
                 <ScoreCard p={p} />
-                <WebsiteCard d={d} canEdit={canEdit && !d.suppressed} onCheck={() => act('/api/app/audits', 'POST', { ids: [p.id] })} />
+                <WebsiteCard d={d} canEdit={canEdit && !d.suppressed} act={act} />
               </>
             )}
             {tab === 'offer' &&
@@ -208,13 +209,13 @@ function CrmCard({ d, canEdit, canSetUp, act }: { d: ProspectDetails; canEdit: b
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 font-semibold">{c.name}</span>
                   {sent && <Chip tone={sent.status === 'sent' ? 'brand' : sent.status === 'failed' ? 'attention' : 'neutral'}>{sent.status === 'sent' ? 'Sent' : sent.status === 'failed' ? 'Failed' : 'Sending'}</Chip>}
-                  {canEdit && (!sent || sent.status === 'failed') && preview?.id !== c.id && (
+                  {canEdit && c.kind !== 'mtk_crm' && (!sent || sent.status === 'failed') && preview?.id !== c.id && (
                     <Button size="sm" onClick={() => show(c.id)}>
                       {sent ? 'Try again' : 'Preview'}
                     </Button>
                   )}
                 </div>
-                {sent?.message && <p className="text-xs text-fg-muted">{sent.message}</p>}
+                {(sent?.message || c.kind === 'mtk_crm') && <p className="text-xs text-fg-muted">{sent?.message ?? MTK_CRM_OFF}</p>}
                 {preview?.id === c.id && (
                   <>
                     <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bg p-3 text-xs">{JSON.stringify(preview.payload, null, 2)}</pre>

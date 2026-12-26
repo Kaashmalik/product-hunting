@@ -61,7 +61,7 @@ describe('checking a website', () => {
   const noRobots = (then: (url: string) => SafePage | FetchProblem) => (url: string) => (url.endsWith('/robots.txt') ? page({ status: 404 }) : then(url));
 
   it('has a clear outcome for every case', async () => {
-    expect((await visit(() => page(), null)).outcome).toBe('no_website');
+    expect((await visit(() => page(), null)).outcome).toBe('unlisted');
     expect((await visit(noRobots(() => page()))).outcome).toBe('checked');
     expect((await visit(noRobots(() => 'dns_missing'))).outcome).toBe('verifying');
     expect((await visit(noRobots(() => 'timeout'))).outcome).toBe('lookup_failed');
@@ -74,8 +74,8 @@ describe('checking a website', () => {
   });
   it('does not count a social page as their website', async () => {
     const direct = await visit(() => page(), 'https://www.facebook.com/acme');
-    expect(direct).toMatchObject({ outcome: 'no_website', seen: [] });
-    expect((await visit(noRobots(() => page({ url: 'https://www.instagram.com/acme/' })))).outcome).toBe('no_website');
+    expect(direct).toMatchObject({ outcome: 'unlisted', seen: [] });
+    expect((await visit(noRobots(() => page({ url: 'https://www.instagram.com/acme/' })))).outcome).toBe('unlisted');
     expect((await visit(noRobots(() => page({ url: 'https://notfacebook.com/' })), 'https://notfacebook.com/')).outcome).toBe('checked');
   });
   it('never opens the page when robots.txt says no', async () => {
@@ -103,7 +103,8 @@ describe('score', () => {
     }
   });
   it('counts no website for less in Pakistan', () => {
-    const at = (country: string) => scoreProspect({ ...subject, country }, 'no_website', [], []).opportunity!;
+    const searched = { at: '2026-12-26T09:00:00Z', by: null, places: ['web' as const, 'directory' as const], result: 'none' as const, note: null };
+    const at = (country: string) => scoreProspect({ ...subject, country }, 'no_website', [], [], searched).opportunity!;
     expect(at('PK')).toBeLessThan(at('US'));
   });
   it('rises with problems and fit, and stays within 0 to 100', () => {

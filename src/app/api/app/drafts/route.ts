@@ -1,11 +1,11 @@
-import { isStale, STALE_DAYS, type AuditOutcome, type Finding } from '@/lib/audit';
+import { evidenceDate, isStale, STALE_DAYS, type Finding } from '@/lib/audit';
 import { offerFits } from '@/lib/score';
 import { aiReady, writeDraft } from '@/lib/server/ai';
 import { fail, isSuppressed, json, planBlock, readJson, SUPPRESSED, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { audit, rateLimited } from '@/lib/server/ops';
 import { pausedMessage } from '@/lib/server/switches';
-import type { Offer, Prospect } from '@/lib/types';
+import type { Audit, Offer, Prospect } from '@/lib/types';
 import { uuid } from '@/lib/validate';
 
 export const maxDuration = 120;
@@ -27,9 +27,10 @@ export function POST(req: Request) {
     if (p.status === 'rejected') return fail('This prospect was rejected.', 409);
     if (await isSuppressed(s, id)) return fail(SUPPRESSED, 409);
     if (!offers.length) return fail('Add what you sell under Offers first.', 409);
-    const checked = p.audit_id ? await db.one<{ findings: Finding[]; outcome: AuditOutcome; note: string | null }>('audits', { id: `eq.${p.audit_id}`, select: 'findings,outcome,note' }) : null;
-    if (!checked) return fail('Check their website first, so the draft has evidence to use.', 409);
-    if (!p.audited_at || isStale(p.audited_at)) return fail(`The last website check is over ${STALE_DAYS} days old. Check it again, so the draft is true today.`, 409);
+    const checked = p.audit_id ? await db.one<Pick<Audit, 'outcome' | 'note' | 'searches' | 'finished_at' | 'created_at'> & { findings: Finding[] }>('audits', { id: `eq.${p.audit_id}`, select: 'findings,outcome,note,searches,finished_at,created_at' }) : null;
+    if (!checked?.outcome) return fail('Check their website first, so the draft has evidence to use.', 409);
+    if (isStale(evidenceDate(checked))) return fail(`${checked.outcome === 'no_website' ? 'The search for their website' : 'The last website check'} is over ${STALE_DAYS} days old. Do it again, so the draft is true today.`, 409);
+    if (checked.outcome === 'unlisted') return fail('Nobody has searched for their website yet. Search for it on the Evidence tab, so the draft has something true to say.', 409);
     const result = await writeDraft(s.tenant, s.memberId, s.name, p, checked.findings, checked.outcome, checked.note, offers.filter((o) => offerFits(o, p)));
     if ('error' in result) return fail(result.error, 422);
     await audit(s.tenantId, s.memberId, 'draft.written', id);

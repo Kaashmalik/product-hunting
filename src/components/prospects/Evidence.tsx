@@ -1,9 +1,11 @@
 'use client';
 
+import type { Act } from '@/components/prospects/Decision';
 import { AUDIT_LABELS, LOOK_LABELS, when } from '@/components/prospects/labels';
 import { ScoreBar } from '@/components/prospects/ScoreBar';
+import SearchForm from '@/components/prospects/SearchForm';
 import { Button, Card, Chip } from '@/components/ui';
-import { isStale, type Finding } from '@/lib/audit';
+import { evidenceDate, isStale, SEARCH_PLACES, type Finding } from '@/lib/audit';
 import { HIGH_SCORE } from '@/lib/score';
 import type { Prospect, ProspectDetails } from '@/lib/types';
 
@@ -42,14 +44,16 @@ export function ScoreCard({ p }: { p: Prospect }) {
 const TONE = { problem: 'attention', unknown: 'neutral', good: 'brand' } as const;
 const WORD = { problem: 'Problem', unknown: 'Unknown', good: 'Fine' } as const;
 
-export function WebsiteCard({ d, canEdit, onCheck }: { d: ProspectDetails; canEdit: boolean; onCheck: () => void }) {
+export function WebsiteCard({ d, canEdit, act }: { d: ProspectDetails; canEdit: boolean; act: Act }) {
   const a = d.audit;
   const order = { problem: 0, unknown: 1, good: 2 };
   const findings: Finding[] = [...(a?.findings ?? [])].sort((x, y) => order[x.status] - order[y.status] || y.weight - x.weight);
   const [main, fine] = [findings.filter((f) => f.status !== 'good'), findings.filter((f) => f.status === 'good')];
-  const checkedAt = a?.finished_at ?? a?.created_at;
+  const checkedAt = a ? evidenceDate(a) : null;
   // After a merge or a new web address, the newest check may be about something else.
   const counts = a && a.id === d.prospect.audit_id;
+  // Nothing was found or looked up: a person can search and write that down.
+  const searchable = a && counts && a.status === 'done' && (a.outcome === 'unlisted' || a.outcome === 'no_website' || (a.outcome === 'unknown' && !d.prospect.website));
   const list = (items: Finding[]) => (
     <ul className="divide-y divide-line">
       {items.map((f) => (
@@ -69,7 +73,7 @@ export function WebsiteCard({ d, canEdit, onCheck }: { d: ProspectDetails; canEd
       title="Website check"
       actions={
         canEdit && (
-          <Button size="sm" disabled={d.checking} onClick={onCheck}>
+          <Button size="sm" disabled={d.checking} onClick={() => act('/api/app/audits', 'POST', { ids: [d.prospect.id] })}>
             {d.checking ? 'Checking…' : a ? 'Check again' : 'Check now'}
           </Button>
         )
@@ -94,6 +98,16 @@ export function WebsiteCard({ d, canEdit, onCheck }: { d: ProspectDetails; canEd
               </ul>
             </details>
           )}
+          {a.searches.length > 0 && (
+            <ul aria-label="Searches by people" className="mt-2 space-y-1 text-sm text-fg-muted">
+              {a.searches.map((x) => (
+                <li key={x.at} className="break-words">
+                  {when(x.at)}, {d.people.find((m) => m.id === x.by)?.name ?? 'someone'}: {x.result === 'none' ? 'found none' : 'was not sure'} ({x.places.map((p) => SEARCH_PLACES[p].toLowerCase()).join(', ')}).{x.note && ` ${x.note}`}
+                </li>
+              ))}
+            </ul>
+          )}
+          {searchable && canEdit && !d.checking && <SearchForm id={d.prospect.id} act={act} again={a.searches.length > 0} />}
           {!counts && a.status === 'done' && <p className="mt-2 rounded-lg bg-ai-soft px-3 py-2 text-sm text-ai">This check is about an earlier web address, so it does not count towards the score. Check again.</p>}
           {isStale(checkedAt) && <p className="mt-2 rounded-lg bg-ai-soft px-3 py-2 text-sm text-ai">This is over 90 days old. Check again before you rely on it.</p>}
           {main.length > 0 && <div className="mt-3">{list(main)}</div>}

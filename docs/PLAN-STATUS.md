@@ -12,8 +12,8 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR04 Search | Built | Country, city, trade, word in the name, limit. OpenStreetMap is the only source and is free, so there is no cost estimate |
 | FR05 Runs | Built | Progress, partly finished, stop, try the failed ones again. No spend per run: checks and searches cost nothing per use |
 | FR06 Company detail | Built | Edit, source, age of the check, missing values, merge |
-| FR07 Website check | Built | A failed lookup is kept apart from a missing website, which needs two looks hours apart. Home page and up to two more, robots.txt obeyed, pages listed. A check ends within 45 seconds, and reading a page has its own time and memory limit. **Not measured:** Lighthouse, screenshots, anything that needs a browser |
-| FR08 Score | Built | Parts, weights, unknowns, version, confidence. Weights are 60/20/20, not the plan's |
+| FR07 Website check | Built | A failed lookup is kept apart from a missing website, which needs two looks hours apart. An empty website field is unknown until a person has searched and written down where. Home page and up to two more, robots.txt obeyed, pages listed. A check ends within 45 seconds, and reading a page has its own time and memory limit. **Not measured:** Lighthouse, screenshots, anything that needs a browser |
+| FR08 Score | Built | Parts, weights, unknowns, version, confidence. No score without evidence about the website. Weights are 60/20/20, not the plan's |
 | FR09 Prospect list | Built | Search, filters, saved views, tags, owner, selection, export. Businesses that asked not to be contacted are marked in lists and exports, without contact details |
 | FR10 Notes, tasks, decisions | Built | Opening a decision again needs a reason |
 | FR11 Overview | Built | 7, 30 or 90 days, 12-week chart with a table |
@@ -21,7 +21,7 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR13 Evidence for AI | Built | A draft is thrown away when a fact cites no stored finding or a number is not in the material. Whether the words match the finding still needs a person |
 | FR14 Proposals | Built | Prices only inside an offer's range, approval of one exact version, print or PDF. No shared proposal links |
 | FR15 Concept pages | Built | Private, expiring, can be turned off |
-| FR16 CRM send | Built | The send must match the preview. The approval does not expire after 24 hours; any change ends it instead |
+| FR16 CRM send | Partly | Signed webhooks work. Sending to the MTK CRM is off until both systems check each other's do-not-contact list. The send must match the preview. The approval does not expire after 24 hours; any change ends it instead |
 | FR17 Drafts to send by hand | Built | The app has no way to send messages. That is deliberate |
 | FR18 Results from the CRM | Built | Signed events, each counted once. The stage is a copy; the CRM decides |
 | FR19 Repeating work | Built | Weekly or monthly searches, with pause. Nothing else repeats |

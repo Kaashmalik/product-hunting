@@ -54,14 +54,14 @@ describe('a record without a website', () => {
   const none = { email: null, website_note: null };
   it('says only that the record lists none', () => {
     const r = withoutWebsite(none, null);
-    expect(r.outcome).toBe('no_website');
+    expect(r.outcome).toBe('unlisted');
     expect(r.note).toMatch(/list no website/);
   });
   it('is not enough evidence when something hints at a website', () => {
     expect(withoutWebsite({ ...none, email: 'info@acme.com' }, null)).toMatchObject({ outcome: 'unknown', note: expect.stringContaining('acme.com') });
     expect(withoutWebsite({ ...none, website_note: 'acme dot com' }, null)).toMatchObject({ outcome: 'unknown', note: expect.stringContaining('acme dot com') });
     expect(withoutWebsite(none, 'acme.com')).toMatchObject({ outcome: 'unknown', note: expect.stringContaining('same name') });
-    for (const email of ['acme@gmail.com', 'acme@yahoo.co.uk', 'acme@hotmail.co.uk', 'acme@btinternet.com']) expect(withoutWebsite({ ...none, email }, null).outcome).toBe('no_website');
+    for (const email of ['acme@gmail.com', 'acme@yahoo.co.uk', 'acme@hotmail.co.uk', 'acme@btinternet.com']) expect(withoutWebsite({ ...none, email }, null).outcome).toBe('unlisted');
   });
   it('remembers a website the import could not read, and knows a written "none"', () => {
     const { rows } = parseProspects('name,website,city\nA,acme dot com,Reno\nB,N/A,Reno\nC,none,Reno\nD,,Reno\nE,acme.com,Reno', 'US');
@@ -72,16 +72,16 @@ describe('a record without a website', () => {
 describe('what may be claimed', () => {
   const subject = { country: 'US', trade: 'handyman', phone_e164: '+17135550142', email: null };
   it('gives no score while nothing is confirmed', () => {
-    for (const o of ['unknown', 'not_allowed', 'lookup_failed', 'provider_unavailable', 'verifying'] as AuditOutcome[]) {
+    for (const o of ['unlisted', 'unknown', 'not_allowed', 'lookup_failed', 'provider_unavailable', 'verifying'] as AuditOutcome[]) {
       const s = scoreProspect(subject, o, [], []);
       expect([o, s.opportunity, s.confidence]).toEqual([o, null, 0]);
       expect(s.detail.reasons.join(' ')).not.toMatch(/website|web address/i);
     }
   });
-  it('is less sure about an empty field than about an address that was looked up twice', () => {
-    const [none, dead] = (['no_website', 'dead'] as const).map((o) => scoreProspect(subject, o, [], []));
-    expect(none.confidence).toBeLessThan(dead.confidence);
-    expect(none.detail.reasons[0]).toBe('Our records list no website of their own.');
+  it('is less sure about a search that found nothing than about an address that was looked up twice', () => {
+    const none = scoreProspect(subject, 'no_website', [], [], { at: '2026-12-26T09:00:00Z', by: null, places: ['web', 'directory', 'social'], result: 'none', note: null });
+    expect(none.opportunity).not.toBeNull();
+    expect(none.confidence).toBeLessThan(scoreProspect(subject, 'dead', [], []).confidence);
   });
   const draft = (text: string, evidence: string[]): Draft => ({ summary: 'A short summary.', offer_id: null, subject: 'Hello', message: [{ kind: 'fact', text, evidence }], proposal: { title: 'Work', items: [{ text: 'Improve it.', evidence }], next_step: 'Reply.' }, unsure: [] });
   const missing = [{ id: 'no-website', text: 'Our records list no website.' }];
