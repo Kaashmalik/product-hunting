@@ -19,7 +19,8 @@ $$;
 
 -- Everything that reaches out (sends, drafts, proposals, concept pages, the review queue) already
 -- leaves rejected prospects alone. Keeping these rejected in the database covers all of it, and
--- anything added later.
+-- anything added later. Updates only: import_prospects, the one way in, leaves these people out
+-- itself, and asking twice made large imports several times slower.
 create function keep_suppressed_rejected() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if new.status <> 'rejected' and (
@@ -30,7 +31,7 @@ begin
   end if;
   return new;
 end $$;
-create trigger prospects_suppressed before insert or update of status, phone_e164, email, domain, name_key, city_key on prospects
+create trigger prospects_suppressed before update of status, phone_e164, email, domain, name_key, city_key on prospects
   for each row execute function keep_suppressed_rejected();
 
 -- As in 0004, and other records of the same business are closed at the same moment.

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import type { Finding } from '@/lib/audit';
 import { fail, isSuppressed, json, planBlock, readJson, SUPPRESSED, withMember } from '@/lib/server/api';
-import { tenantDb } from '@/lib/server/db';
+import { DbError, tenantDb } from '@/lib/server/db';
 import { buildPayload, payloadHash } from '@/lib/server/deliver';
 import { runDueJobs } from '@/lib/server/jobs';
 import { audit } from '@/lib/server/ops';
@@ -45,7 +45,11 @@ export function POST(req: Request) {
     // Only one of two simultaneous clicks gets a row back.
     const rows = existing
       ? await db.update('deliveries', { id: `eq.${id}`, status: 'eq.failed' }, { status: 'pending', payload, message: null, sent_by: s.memberId })
-      : await db.insert('deliveries', { id, connection_id: connectionId, prospect_id: prospectId, payload, sent_by: s.memberId }, { onConflict: 'tenant_id,connection_id,prospect_id', ignoreDuplicates: true });
+      : await db.insert('deliveries', { id, connection_id: connectionId, prospect_id: prospectId, payload, sent_by: s.memberId }, { onConflict: 'tenant_id,connection_id,prospect_id', ignoreDuplicates: true }).catch((error) => {
+          // Both clicks carry the id from the same preview, and Postgres may notice that one first.
+          if (error instanceof DbError && error.status === 409) return [];
+          throw error;
+        });
     if (!rows.length) return fail(`Already on its way to ${connection.name}.`, 409);
     try {
       await db.insert('jobs', { kind: 'delivery', target_id: id });
