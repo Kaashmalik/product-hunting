@@ -21,7 +21,7 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR13 Evidence for AI | Built | A draft is thrown away when a fact cites no stored finding or a number is not in the material. Whether the words match the finding still needs a person |
 | FR14 Proposals | Built | Prices only inside an offer's range, approval of one exact version, print or PDF. No shared proposal links |
 | FR15 Concept pages | Built | Private, expiring, can be turned off |
-| FR16 CRM send | Partly | Signed webhooks work. Sending to the MTK CRM is off until both systems check each other's do-not-contact list. The send must match the preview. The approval does not expire after 24 hours; any change ends it instead |
+| FR16 CRM send | Partly | Signed webhooks work. Sending to the MTK CRM checks both do-not-contact lists and is off until the owner turns it on; results from that CRM are not reported back yet. The send must match the preview. The approval does not expire after 24 hours; any change ends it instead |
 | FR17 Drafts to send by hand | Built | The app has no way to send messages. That is deliberate |
 | FR18 Results from the CRM | Built | Signed events, each counted once. The stage is a copy; the CRM decides |
 | FR19 Repeating work | Built | Weekly or monthly searches, with pause. Nothing else repeats |

@@ -10,12 +10,17 @@ export default function ConnectionsSection({ address }: { address: string }) {
   const [kind, setKind] = useState<Connection['kind']>('mtk_crm');
   const [secret, setSecret] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [crmOn, setCrmOn] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    api<{ connections: Connection[] }>('/api/app/connections')
-      .then((d) => setList(d.connections))
+    api<{ connections: Connection[]; mtkCrmOn: boolean }>('/api/app/connections')
+      .then((d) => {
+        setList(d.connections);
+        setCrmOn(d.mtkCrmOn);
+      })
       .catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
@@ -47,6 +52,30 @@ export default function ConnectionsSection({ address }: { address: string }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">{c.name}</p>
                   <p className="truncate text-xs text-fg-subtle">{c.url}</p>
+                  {Boolean(c.waiting) && <p className="mt-1 text-xs text-fg-muted">{c.waiting === 1 ? '1 do-not-contact mark is' : `${c.waiting} do-not-contact marks are`} waiting to reach this CRM. New leads go there only after that.</p>}
+                  {replacing === c.id && (
+                    <form
+                      className="mt-2 flex flex-wrap items-end gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const token = String(new FormData(e.currentTarget).get('token'));
+                        run(async () => {
+                          await api('/api/app/connections', { method: 'PATCH', json: { id: c.id, token } });
+                          setReplacing(null);
+                        });
+                      }}
+                    >
+                      <Field label="New key">
+                        <Input name="token" type="password" autoComplete="off" required minLength={16} maxLength={300} />
+                      </Field>
+                      <Button type="submit" size="sm" tone="primary" disabled={busy}>
+                        Save key
+                      </Button>
+                      <Button size="sm" tone="ghost" onClick={() => setReplacing(null)}>
+                        Cancel
+                      </Button>
+                    </form>
+                  )}
                   {c.kind === 'webhook' && (
                     <details className="mt-1 text-xs text-fg-muted">
                       <summary className="cursor-pointer py-1">Let this CRM report deal stages back</summary>
@@ -66,9 +95,16 @@ export default function ConnectionsSection({ address }: { address: string }) {
                     </Button>
                   </>
                 ) : (
-                  <Button size="sm" tone="ghost" onClick={() => setConfirming(c.id)} aria-label={`Delete ${c.name}`}>
-                    Delete
-                  </Button>
+                  <>
+                    {c.kind === 'mtk_crm' && replacing !== c.id && (
+                      <Button size="sm" tone="ghost" onClick={() => setReplacing(c.id)} aria-label={`Change the key of ${c.name}`}>
+                        Change key
+                      </Button>
+                    )}
+                    <Button size="sm" tone="ghost" onClick={() => setConfirming(c.id)} aria-label={`Delete ${c.name}`}>
+                      Delete
+                    </Button>
+                  </>
                 )}
               </li>
             ))}
@@ -96,11 +132,11 @@ export default function ConnectionsSection({ address }: { address: string }) {
           <Field label="Name">
             <Input name="name" required minLength={2} maxLength={80} placeholder="Our CRM" />
           </Field>
-          <Field label="Address" hint={kind === 'mtk_crm' ? 'The address you open your CRM at. Sending there is off for now: both systems must check each other’s do-not-contact list first.' : 'We send a signed POST request here for each prospect you choose to send.'}>
+          <Field label="Address" hint={kind === 'mtk_crm' ? `The address you open your CRM at. Both systems check their do-not-contact lists before each lead.${crmOn ? '' : ' Sending there is turned off for now.'}` : 'We send a signed POST request here for each prospect you choose to send.'}>
             <Input name="url" type="url" required placeholder="https://" />
           </Field>
           {kind === 'mtk_crm' && (
-            <Field label="Capture token" hint="Create one in the CRM, the same way as for the browser extension.">
+            <Field label="Key" hint="Made in the CRM by its owner, under Settings, MTK Prospect AI. It is shown there once.">
               <Input name="token" type="password" autoComplete="off" required minLength={16} maxLength={300} />
             </Field>
           )}

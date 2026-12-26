@@ -204,18 +204,19 @@ function CrmCard({ d, canEdit, canSetUp, act }: { d: ProspectDetails; canEdit: b
         <ul className="space-y-4">
           {d.connections.map((c) => {
             const sent = d.deliveries.find((x) => x.connection_id === c.id);
+            const off = c.kind === 'mtk_crm' && !d.mtkCrmOn;
             return (
               <li key={c.id} className="space-y-2 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 font-semibold">{c.name}</span>
                   {sent && <Chip tone={sent.status === 'sent' ? 'brand' : sent.status === 'failed' ? 'attention' : 'neutral'}>{sent.status === 'sent' ? 'Sent' : sent.status === 'failed' ? 'Failed' : 'Sending'}</Chip>}
-                  {canEdit && c.kind !== 'mtk_crm' && (!sent || sent.status === 'failed') && preview?.id !== c.id && (
+                  {canEdit && !off && (!sent || sent.status === 'failed') && preview?.id !== c.id && (
                     <Button size="sm" onClick={() => show(c.id)}>
                       {sent ? 'Try again' : 'Preview'}
                     </Button>
                   )}
                 </div>
-                {(sent?.message || c.kind === 'mtk_crm') && <p className="text-xs text-fg-muted">{sent?.message ?? MTK_CRM_OFF}</p>}
+                {(sent?.message || off) && <p className="text-xs text-fg-muted">{sent?.message ?? MTK_CRM_OFF}</p>}
                 {preview?.id === c.id && (
                   <>
                     <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bg p-3 text-xs">{JSON.stringify(preview.payload, null, 2)}</pre>

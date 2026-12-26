@@ -108,7 +108,7 @@ export type ImportPreview = Omit<ImportResult, 'importId'> & {
 export type Offer = { id: string; name: string; description: string; url: string | null; trades: string[]; countries: string[]; price_min: number | null; price_max: number | null; currency: PriceCurrency | null };
 export type Audit = { id: string; status: 'queued' | 'done' | 'failed' | 'cancelled'; outcome: AuditOutcome | null; final_url: string | null; note: string | null; findings: Finding[]; pages: string[]; looks: Look[]; searches: WebsiteSearch[]; created_at: string; finished_at: string | null };
 export type Review = { id: string; decision: 'accept' | 'reject'; reason: string; note: string | null; opportunity: number | null; country: string | null; created_at: string; prospect_id: string; members: { name: string } | null };
-export type Connection = { id: string; kind: 'mtk_crm' | 'webhook'; name: string; url: string; created_at: string };
+export type Connection = { id: string; kind: 'mtk_crm' | 'webhook'; name: string; url: string; created_at: string; /** Do-not-contact marks this CRM has not taken yet. */ waiting?: number };
 export type Delivery = { id: string; connection_id: string; status: 'pending' | 'sent' | 'failed'; message: string | null; created_at: string; sent_at: string | null };
 export type DraftRow = { id: string; content: Draft; evidence: Evidence[]; created_at: string };
 export type ConceptRow = { id: string; content: Concept; views: number; expires_at: string; revoked_at: string | null; created_at: string; url: string | null };
@@ -129,6 +129,7 @@ export type ProspectDetails = {
   reviews: Review[];
   deliveries: Delivery[];
   connections: Pick<Connection, 'id' | 'kind' | 'name'>[];
+  mtkCrmOn: boolean;
   drafts: DraftRow[];
   concepts: ConceptRow[];
   aiReady: boolean;

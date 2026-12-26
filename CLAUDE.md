@@ -8,7 +8,7 @@ Read README.md first. Rules that are easy to break:
 - **Open outside addresses only through `safeFetch`.** The exceptions are the fixed OpenStreetMap server and the fixed email providers in `mail.ts`.
 - **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
 - **An empty website field means unknown and gets no score.** `no_website` needs a search that a person wrote down (`settleWithoutWebsite`, `record_website_search`); the database refuses it otherwise. Only two looks hours apart make a website `dead`; checks are finished through `finish_audit`.
-- **Nothing is sent to the MTK CRM** (`MTK_CRM_OFF`) until both do-not-contact lists are checked right before each send.
+- **A lead goes to the MTK CRM only through `sendLead` in `mtk-crm.ts`,** after `sendNotices` has delivered every waiting mark and `is_suppressed` has been asked again. Only an outcome we know counts as sent; every doubt is "not sent". Off unless `MTK_CRM_SENDING=on`. The contract is shared with the mtk-codex repository: change both together.
 - **A limit that cannot be counted refuses.** Wrap routes outside `withMember` in `guarded`.
 - **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.
 - **Nothing is sent to a prospect by the app.** "Asked not to be contacted" is permanent.

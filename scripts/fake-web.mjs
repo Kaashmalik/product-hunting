@@ -23,5 +23,9 @@ http.request = (url, options, done) => {
   return request({ ...rest, host: '127.0.0.1', port, path: url.pathname + url.search, headers: { ...rest.headers, host: url.host } }, done);
 };
 // Nothing answers https here, so the app falls back to http as it does for a real site without it.
-https.request = (_url, options, done) => request({ ...options, lookup: undefined, host: '127.0.0.1', port: 1 }, done);
+// With FAKE_HTTPS they do, on the same local server.
+https.request = (url, options, done) => {
+  if (process.env.FAKE_HTTPS && url instanceof URL) return http.request(url, options, done);
+  return request({ ...options, lookup: undefined, host: '127.0.0.1', port: 1 }, done);
+};
 syncBuiltinESMExports();

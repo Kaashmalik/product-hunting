@@ -14,9 +14,5 @@ export const CRM_STAGES = {
 export type CrmStage = keyof typeof CRM_STAGES;
 export const CRM_STAGE_IDS = Object.keys(CRM_STAGES) as CrmStage[];
 
-/**
- * Nothing goes to the MTK CRM yet. It keeps its own do-not-contact list, and neither system can ask
- * the other's, so someone who said no in one could be sent on from the other. Take this out only
- * together with a check of both lists right before each send.
- */
-export const MTK_CRM_OFF = 'Not sent: sending to the MTK CRM is off until both systems check each other’s do-not-contact list.';
+/** Shown while `MTK_CRM_SENDING` is not "on" (server/mtk-crm.ts). */
+export const MTK_CRM_OFF = 'Not sent: sending to the MTK CRM is turned off.';

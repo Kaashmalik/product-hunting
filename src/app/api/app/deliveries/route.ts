@@ -5,8 +5,10 @@ import { MTK_CRM_OFF } from '@/lib/crm-events';
 import { fail, isSuppressed, json, planBlock, readJson, SUPPRESSED, withMember } from '@/lib/server/api';
 import { DbError, tenantDb } from '@/lib/server/db';
 import { buildPayload, payloadHash } from '@/lib/server/deliver';
+import { eventsPath, mtkCrmOn } from '@/lib/server/mtk-crm';
 import { runDueJobs } from '@/lib/server/jobs';
 import { audit } from '@/lib/server/ops';
+import { linkTo } from '@/lib/server/site';
 import { pausedMessage } from '@/lib/server/switches';
 import type { Connection, Prospect } from '@/lib/types';
 import { uuid } from '@/lib/validate';
@@ -36,11 +38,11 @@ export function POST(req: Request) {
     const checked = p.audit_id ? await db.one<{ findings: Finding[] }>('audits', { id: `eq.${p.audit_id}`, select: 'findings' }) : null;
     // A retry keeps its id, so the CRM can tell it is the same lead. The preview gives a new send its id, so both have the same content.
     const id = existing?.id ?? uuid(body.sendId) ?? randomUUID();
-    const payload = buildPayload(connection.kind, id, p, checked?.findings ?? [], s.tenant.name);
+    const payload = buildPayload(connection.kind, id, p, checked?.findings ?? [], s.tenant.name, linkTo(eventsPath(connection.id)));
     const hash = payloadHash(payload);
     if (body.dryRun === true) return json({ payload, hash, sendId: id });
     if (body.hash !== hash) return fail('This prospect changed since the preview. Preview it again before sending.', 409);
-    if (connection.kind === 'mtk_crm') return fail(MTK_CRM_OFF, 503);
+    if (connection.kind === 'mtk_crm' && !mtkCrmOn()) return fail(MTK_CRM_OFF, 503);
     const paused = await pausedMessage('crm', s.tenantId);
     if (paused) return fail(paused, 503);
 

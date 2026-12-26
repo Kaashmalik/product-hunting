@@ -9,12 +9,14 @@ import { checkWebsite } from '@/lib/server/audit-run';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { MTK_CRM_OFF } from '@/lib/crm-events';
 import { deliver, type ConnectionKind } from '@/lib/server/deliver';
+import { mtkCrmOn, parseKey, sendLead, sendNotices, type LeadResult } from '@/lib/server/mtk-crm';
 import { withoutOwnWebsite } from '@/lib/server/no-website';
 import { logError } from '@/lib/server/ops';
 import { searchAndImport } from '@/lib/server/search';
 import { SafeFetchError } from '@/lib/server/safe-fetch';
 import { sendEmail } from '@/lib/server/mail';
 import { decryptText } from '@/lib/server/secretbox';
+import { linkTo } from '@/lib/server/site';
 
 /**
  * Background work in Postgres (`jobs`), adapted from MTK Tijarat. Runs right after the request
@@ -58,23 +60,38 @@ async function runAudit(job: Job): Promise<void> {
   });
 }
 
-type DeliveryRow = { id: string; prospect_id: string; status: string; prospects: { status: string } | null; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
+type DeliveryRow = { id: string; prospect_id: string; connection_id: string; status: string; prospects: { status: string } | null; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
 
 async function runDelivery(job: Job): Promise<void> {
   const db = tenantDb(job.tenant_id);
-  const row = await db.one<DeliveryRow>('deliveries', { id: `eq.${job.target_id}`, select: 'id,prospect_id,status,payload,prospects(status),connections(kind,url,secret_enc)' });
+  const row = await db.one<DeliveryRow>('deliveries', { id: `eq.${job.target_id}`, select: 'id,prospect_id,connection_id,status,payload,prospects(status),connections(kind,url,secret_enc)' });
   if (!row || row.status !== 'pending' || !row.connections) return;
   const finish = (status: 'sent' | 'failed', message: string) => db.update('deliveries', { id: `eq.${row.id}` }, { status, message, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}) });
   // Things may have changed since it was queued.
   if (await db.rpc<boolean>('is_suppressed', { p_prospect: row.prospect_id })) return void (await finish('failed', 'Not sent: they asked not to be contacted.'));
   if (row.prospects?.status !== 'qualified') return void (await finish('failed', 'Not sent: the prospect is no longer accepted.'));
-  if (row.connections.kind === 'mtk_crm') return void (await finish('failed', MTK_CRM_OFF));
+  const crm = row.connections.kind === 'mtk_crm';
+  if (crm && !mtkCrmOn()) return void (await finish('failed', MTK_CRM_OFF));
   const secret = decryptText(row.connections.secret_enc);
   if (!secret) return void (await finish('failed', 'The saved token cannot be read. Add the connection again in Settings.'));
-  const result = await deliver(row.connections.kind, row.connections.url, secret, row.id, row.payload).catch((error) => {
+  const key = crm ? parseKey(secret) : null;
+  if (crm && !key) return void (await finish('failed', 'Not sent: the saved key is not one from the CRM’s Settings. Paste a new one in Settings.'));
+  if (key) {
+    // The CRM must know everyone who told us no before it gets anyone new, and one of them may be this one.
+    const marks = await sendNotices(linkTo, { tenantId: job.tenant_id, id: row.connection_id });
+    if (!marks.done) {
+      const message = 'Not sent: the CRM has not taken all our do-not-contact marks yet.';
+      if (job.attempts >= MAX_ATTEMPTS) return void (await finish('failed', message));
+      await db.update('deliveries', { id: `eq.${row.id}` }, { message: `${message} We will try again.` });
+      throw new Retry(message);
+    }
+    if (await db.rpc<boolean>('is_suppressed', { p_prospect: row.prospect_id })) return void (await finish('failed', 'Not sent: they asked not to be contacted.'));
+  }
+  const result: LeadResult = await (key ? sendLead(row.connections.url, key, row.id, row.payload) : deliver(row.connections.url, secret, row.id, row.payload)).catch((error) => {
     if (!(error instanceof SafeFetchError)) throw error;
     return { ok: false, retry: !['address', 'private', 'certificate'].includes(error.problem), message: error.message };
   });
+  if (result.doNotContact) await db.rpc('suppress_from_crm', { p_connection: row.connection_id, p_prospect: row.prospect_id });
   if (result.ok) return void (await finish('sent', result.message));
   if (!result.retry || job.attempts >= MAX_ATTEMPTS) return void (await finish('failed', result.message));
   await db.update('deliveries', { id: `eq.${row.id}` }, { message: `${result.message} We will try again.` });

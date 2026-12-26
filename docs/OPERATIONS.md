@@ -45,7 +45,12 @@ Owners and admins make password links for their own team under Settings. With em
 - **Sessions:** a sign-in ends after a day without use and after 14 days in any case. Everyone sees their devices under My account and can end them; a new password ends all others.
 - **Database trouble:** while limits cannot be counted, sign-in, sign-up, links, staff routes and other limited work answer "Try again in a minute" (503) instead of running without a limit. Look for `limits` in `error_log`. It clears by itself.
 - **Websites:** "Not found once" gets a second look 6 hours later, without using up the plan. Only then is a web address called gone. An empty website field means our records list none, not that there is none, so it gives no score. Search the web for the name and city, look in one more place, then write that down under **Website check**: only that makes it an opportunity, for 90 days. An email address on the business's own domain outweighs a search that found nothing. If you find their website, add it under Business.
-- **MTK CRM:** sending there is off in the code (`MTK_CRM_OFF`) until both systems check each other's do-not-contact list before each send. Signed webhooks work.
+- **MTK CRM:** off until `MTK_CRM_SENDING=on` here and `PROSPECT_AI_INTEGRATION=on` in the CRM.
+  1. The CRM's owner makes a key there under Settings, MTK Prospect AI. An admin here pastes it under Settings, CRM connections.
+  2. Our do-not-contact list is checked before each lead, and the CRM checks its own while saving. If either says no, or cannot be asked, nothing is sent.
+  3. Marks go both ways by themselves. New leads wait while marks are waiting; Settings shows how many. `crm_notices` holds who they are about only until the CRM has them.
+  4. **New key:** make it in the CRM, then *Change key* here within 24 hours. If a key leaked, turn the connection off in the CRM: that stops it at once.
+  5. **Stop everything:** pause *CRM* in the staff portal, or empty either setting.
 - **Lost phone:** a recovery code signs the person in once. Without codes, an owner needs `clearTwoStep` above.
 - **Suspending:** stops new work, queued work and concept pages, and no new invoice is made meanwhile. Time already paid for runs on; give credit if you want to make up for it. Nothing automatic ends a suspension. Reading and exporting continue.
 - **Prices** in `src/lib/plans.ts` apply to plans that start later. A company keeps the price it started with.

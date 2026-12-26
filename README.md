@@ -40,7 +40,7 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | `src/lib/staff.ts`, `server/staff.ts` | MTK staff: roles, sign-in, and the wrapper for every staff route |
 | `supabase/migrations/0010_staff.sql` | what staff change, checked and logged in the database |
 | `supabase/migrations/0011_prepaid.sql` | subscriptions, terms, payments, refunds and credits |
-| `src/lib/server/deliver.ts` | MTK CRM and webhook sends |
+| `src/lib/server/deliver.ts`, `mtk-crm.ts` | webhook sends; the MTK CRM and do-not-contact marks |
 | `src/lib/email.ts`, `server/mail.ts` | emails to people who use the app, and the providers |
 | `src/lib/server/session.ts` | sign-in: ends after a day unused and after 14 days |
 | `supabase/migrations/0008_people.sql` | who gets a seat, decided in the database |

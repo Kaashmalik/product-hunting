@@ -10,7 +10,8 @@ import { buildInvoice, isOverdue, previousMonth, type PlanId } from '../plans';
 import { parseProspects } from '../prospect-import';
 import { scoreProspect } from '../score';
 import { checkWebsite } from '../server/audit-run';
-import { buildPayload, deliver, sign } from '../server/deliver';
+import { buildPayload, crmBusiness, deliver, sign, signatureOk } from '../server/deliver';
+import { parseKey, sendLead } from '../server/mtk-crm';
 import { overpassQuery, toCsv } from '../server/discover';
 import { publicIPv4, publicUrl, SafeFetchError, type FetchProblem, type SafeFetch, type SafePage } from '../server/safe-fetch';
 import type { Prospect } from '../types';
@@ -167,10 +168,11 @@ describe('sending to a CRM', () => {
   const p = { id: 'p1', name: 'Acme', email: null, phone_e164: '+17135550142', website: null, city: 'Houston', region: null, country: 'US', industry: 'Handyman', opportunity: 80, confidence: 50, score_detail: { reasons: ['No website.'], unknowns: [] }, imports: null } as unknown as Prospect;
   const id = '3f2b8c1e-0000-4000-8000-000000000001';
   it('fits the MTK CRM form', () => {
-    const body = buildPayload('mtk_crm', id, p, [], 'Alpha');
-    expect(body).toMatchObject({ client_ref: id, save_to: 'raw', name: 'Acme', phone: '+17135550142', location: 'Houston, US' });
-    expect(id).toMatch(/^[A-Za-z0-9-]{16,64}$/);
-    expect(String(body.need).length).toBeLessThanOrEqual(2000);
+    const body = buildPayload('mtk_crm', id, p, [], 'Alpha', 'https://app.example.org/x');
+    expect(body).toMatchObject({ version: 2, type: 'lead', deliveryId: id, prospectId: 'p1', callback: 'https://app.example.org/x', business: { name: 'Acme', phone: '+17135550142', email: '', website: '', city: 'Houston', country: 'US' } });
+    expect(String(body.summary)).toContain('No website.');
+    // What the CRM would refuse is left out, so one odd field does not stop the lead.
+    expect(crmBusiness({ name: 'A', email: 'a@b.com?bcc=c@d.com', website: 'x'.repeat(600), country: 'Texas', phone: '123' })).toMatchObject({ email: '', website: '', country: '', phone: '' });
   });
   const answer = (s: number, body = '{}') => {
     const calls: Parameters<SafeFetch>[] = [];
@@ -180,20 +182,33 @@ describe('sending to a CRM', () => {
     };
     return { calls, send };
   };
-  it('uses the token for the CRM and a signature for webhooks', async () => {
-    const crm = answer(200, '{"repeat":true}');
-    expect(await deliver('mtk_crm', 'https://crm.example.org/x', 'tok', id, {}, crm.send)).toEqual({ ok: true, retry: false, message: 'Already in Raw leads.' });
-    expect(crm.calls[0][0]).toBe('https://crm.example.org/api/capture/lead');
-    expect(crm.calls[0][1]?.headers?.Authorization).toBe('Bearer tok');
+  const key = { id: '3f2b8c1e-0000-4000-8000-0000000000aa', secret: 's'.repeat(43) };
+  const crmSays = (outcome: unknown, over = {}) => JSON.stringify({ version: 2, outcome, reference: id, ...over });
+  it('reads a key from the CRM and nothing else', () => {
+    expect(parseKey(`mtkpa_${key.id}.${key.secret}`)).toEqual(key);
+    for (const bad of [null, '', 'a-token-that-is-long-enough', `mtkpa_${key.id}`, `mtkpa_${key.id}.short`, ` mtkpa_${key.id}.${key.secret}`]) expect(parseKey(bad)).toBeNull();
+  });
+  it('signs a lead for the MTK CRM and counts only a known answer as sent', async () => {
+    const crm = answer(200, crmSays('saved'));
+    expect(await sendLead('https://crm.example.org/x', key, id, { a: 1 }, crm.send)).toEqual({ ok: true, retry: false, message: 'Saved to Raw leads.' });
+    expect(crm.calls[0][0]).toBe('https://crm.example.org/api/integrations/prospect-ai');
+    expect(crm.calls[0][1]?.headers).toMatchObject({ 'X-MTK-Integration': key.id });
+    expect(signatureOk(key.secret, '{"a":1}', crm.calls[0][1]?.headers?.['X-MTK-Signature'] ?? '')).toBe(true);
+    const result = (s: number, body?: string) => sendLead('https://crm.example.org', key, id, {}, answer(s, body).send);
+    expect(await result(200, crmSays('do_not_contact'))).toMatchObject({ ok: false, retry: false, doNotContact: true });
+    for (const odd of ['', '<html>', 'null', '{}', '{"ok":true}', crmSays('toString'), crmSays('marked'), crmSays('new_one'), crmSays('saved', { reference: 'other' }), crmSays('saved', { version: 3 })]) expect(await result(200, odd)).toMatchObject({ ok: false, retry: false });
+    expect(await Promise.all([201, 302, 401, 409, 422, 429, 500, 503].map(async (s) => { const r = await result(s, crmSays('saved')); return [r.ok, r.retry]; }))).toEqual([[false, false], [false, false], [false, false], [false, false], [false, false], [false, true], [false, true], [false, true]]);
+  });
+  it('signs webhooks', async () => {
     const hook = answer(204);
-    await deliver('webhook', 'https://a.org/hook', 'key', id, { a: 1 }, hook.send);
+    await deliver('https://a.org/hook', 'key', id, { a: 1 }, hook.send);
     const signature = hook.calls[0][1]?.headers?.['X-MTK-Signature'] ?? '';
     const t = /t=(\d+)/.exec(signature)![1];
     expect(signature).toBe(`t=${t},v1=${createHmac('sha256', 'key').update(`${t}.{"a":1}`).digest('hex')}`);
     expect(sign('key', 'x', 1000)).toContain('t=1,');
   });
   it('retries only what may work later', async () => {
-    const result = async (s: number) => (await deliver('webhook', 'https://a.org/', 'k', id, {}, answer(s).send)).retry;
+    const result = async (s: number) => (await deliver('https://a.org/', 'k', id, {}, answer(s).send)).retry;
     expect(await Promise.all([500, 429, 401, 400, 302].map(result))).toEqual([true, true, false, false, false]);
   });
 });

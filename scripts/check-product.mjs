@@ -159,15 +159,15 @@ await withApp(
       assert.ok(!stored.includes(connection.body.signingSecret));
       assert.deepEqual((await b('GET', '/api/app/connections')).body.connections, []);
     });
-    await check('nothing is sent to the MTK CRM while the do-not-contact lists are not compared', async () => {
-      const crm = await a('POST', '/api/app/connections', { kind: 'mtk_crm', name: 'MTK CRM', url: 'https://crm.example.com', token: 'a-token-that-is-long-enough' });
+    await check('nothing is sent to the MTK CRM while that is turned off', async () => {
+      const crm = await a('POST', '/api/app/connections', { kind: 'mtk_crm', name: 'MTK CRM', url: 'https://crm.example.com', token: `mtkpa_00000000-0000-4000-8000-000000000001.${'k'.repeat(43)}` });
       expectStatus(crm, 200);
       await db.query("update prospects set status = 'qualified' where id = $1", [acme.id]);
       const to = (over) => a('POST', '/api/app/deliveries', { prospectId: acme.id, connectionId: crm.body.id, ...over });
       const { hash, sendId } = (await to({ dryRun: true })).body;
       const refused = await to({ hash, sendId });
       expectStatus(refused, 503);
-      assert.match(refused.body.error, /do-not-contact/);
+      assert.match(refused.body.error, /turned off/);
       assert.equal((await db.query('select count(*)::int n from deliveries')).rows[0].n, 0);
       // One that was already waiting does not leave either.
       await db.query("insert into deliveries (id, tenant_id, connection_id, prospect_id, payload) values ($1, $2, $3, $4, '{}')", [sendId, alpha, crm.body.id, acme.id]);
@@ -175,7 +175,7 @@ await withApp(
       expectStatus(await staff('GET', '/api/cron/minute', undefined, CRON), 200);
       const [row] = (await db.query('select status, message from deliveries')).rows;
       assert.equal(row.status, 'failed');
-      assert.match(row.message, /do-not-contact/);
+      assert.match(row.message, /turned off/);
       expectStatus(await a('DELETE', '/api/app/connections', { id: crm.body.id }), 200);
       await db.query("delete from jobs where kind = 'delivery'");
       await db.query("update prospects set status = 'new' where id = $1", [acme.id]);

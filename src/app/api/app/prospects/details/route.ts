@@ -1,6 +1,7 @@
 import { aiReady } from '@/lib/server/ai';
 import { fail, hideContacts, isSuppressed, json, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
+import { mtkCrmOn } from '@/lib/server/mtk-crm';
 import { decryptText } from '@/lib/server/secretbox';
 import { linkTo } from '@/lib/server/site';
 import type { Audit, ConceptRow, Connection, Delivery, DraftRow, Note, Prospect, ProspectDetails, Review, Task } from '@/lib/types';
@@ -38,6 +39,7 @@ export function GET(req: Request) {
       reviews,
       deliveries,
       connections,
+      mtkCrmOn: mtkCrmOn(),
       drafts: suppressed ? [] : drafts,
       concepts: concepts.map(({ token_enc, ...c }) => {
         const token = c.revoked_at || new Date(c.expires_at).getTime() < Date.now() ? null : decryptText(token_enc);
