@@ -1,4 +1,5 @@
-import { analysePage, otherPages, robotsAllows, robotsBlocks, socialPage, type AuditOutcome, type Finding } from '@/lib/audit';
+import { robotsAllows, robotsBlocks, socialPage, type AuditOutcome, type Finding } from '@/lib/audit';
+import { PageTooHardError, readPage } from '@/lib/server/page-reader';
 import { SafeFetchError, safeFetch, type SafeFetch, type SafePage } from '@/lib/server/safe-fetch';
 
 /** Sent to every website we look at. APP_URL gives owners somewhere to read about it. */
@@ -8,6 +9,8 @@ export function userAgent(): string {
 }
 
 export type AuditResult = { outcome: AuditOutcome; finalUrl: string | null; note: string | null; findings: Finding[]; pages: string[] };
+/** All requests for one website together. Reading adds at most two limits of page-reader.ts, so a check ends within 30 seconds. */
+const ALL_REQUESTS_MS = 25_000;
 /** No more pages are opened once this much time has gone, so one slow website cannot hold up the queue. */
 const MORE_PAGES_UNTIL_MS = 18_000;
 
@@ -17,7 +20,12 @@ const MORE_PAGES_UNTIL_MS = 18_000;
  * Never throws for a website's own failure: a dead address or bad certificate is a finding, and
  * anything we cannot be sure about (blocked, slow, server error) is reported as unknown.
  */
-export async function checkWebsite(website: string | null, whatsappMarket: boolean, get: SafeFetch = safeFetch): Promise<AuditResult> {
+export async function checkWebsite(website: string | null, whatsappMarket: boolean, fetchPage: SafeFetch = safeFetch, read: typeof readPage = readPage, clock: () => number = Date.now): Promise<AuditResult> {
+  const began = clock();
+  const get: SafeFetch = (url, options = {}) => {
+    const left = ALL_REQUESTS_MS - (clock() - began);
+    return left > 0 ? fetchPage(url, { ...options, timeoutMs: Math.min(options.timeoutMs ?? left, left) }) : Promise.reject(new SafeFetchError('timeout', 'The website took too long.'));
+  };
   const result = (outcome: AuditOutcome, note: string | null, finalUrl: string | null = null, findings: Finding[] = [], pages: string[] = []): AuditResult => ({ outcome, note, finalUrl, findings, pages });
   if (!website) return result('no_website', null);
   const social = 'Their only web address is a social media or directory page.';
@@ -42,7 +50,6 @@ export async function checkWebsite(website: string | null, whatsappMarket: boole
     }
   };
 
-  const began = Date.now();
   let rules = await robots(secure.origin);
   if (robotsBlocks(rules, 'MTKProspect')) return result('not_allowed', 'Its robots.txt asks automated tools to stay out.');
   let opened = await open(secure.href);
@@ -69,11 +76,19 @@ export async function checkWebsite(website: string | null, whatsappMarket: boole
   if (![secure.origin, plain.origin].includes(new URL(page.url).origin)) rules = await robots(new URL(page.url).origin);
   if (robotsBlocks(rules, 'MTKProspect')) return result('not_allowed', 'Its robots.txt asks automated tools to stay out.');
   const others: { url: string; html: string }[] = [];
-  for (const url of otherPages(page.body, page.url)) {
-    if (Date.now() - began > MORE_PAGES_UNTIL_MS || !robotsAllows(rules, 'MTKProspect', new URL(url).pathname)) continue;
+  const tooHard = (error: unknown) => {
+    if (error instanceof PageTooHardError) return result('unknown', error.message, page.url);
+    throw error;
+  };
+  const links = await read({ kind: 'links', html: page.body, home: page.url }).catch(tooHard);
+  if (!Array.isArray(links)) return links;
+  for (const url of links) {
+    if (clock() - began > MORE_PAGES_UNTIL_MS || !robotsAllows(rules, 'MTKProspect', new URL(url).pathname)) continue;
     // A page that does not open is simply not part of what we looked at.
     const more = await get(url, { allowHttp: true, timeoutMs: 6_000, userAgent: agent }).catch(() => null);
     if (more?.status === 200 && /html/i.test(more.headers['content-type'] ?? '') && new URL(more.url).origin === new URL(page.url).origin) others.push({ url: more.url, html: more.body });
   }
-  return result(outcome, null, page.url, analysePage({ url: page.url, html: page.body, headers: page.headers, ms, whatsappMarket, others }), [page.url, ...others.map((o) => o.url)]);
+  const findings = await read({ kind: 'findings', input: { url: page.url, html: page.body, headers: page.headers, ms, whatsappMarket, others } }).catch(tooHard);
+  if (!Array.isArray(findings)) return findings;
+  return result(outcome, null, page.url, findings, [page.url, ...others.map((o) => o.url)]);
 }

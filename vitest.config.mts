@@ -7,6 +7,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Tests start src/lib/server/page-worker.ts with plain Node; the app uses the bundled one.
+    execArgv: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'],
     include: ['src/**/*.test.ts'],
   },
 });

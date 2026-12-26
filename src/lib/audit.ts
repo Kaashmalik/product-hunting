@@ -26,10 +26,80 @@ const decode = (s: string) =>
     .replace(/&#(\d+);/g, (_, n) => (Number(n) < 0x110000 ? String.fromCodePoint(Number(n)) : ''))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => (parseInt(n, 16) < 0x110000 ? String.fromCodePoint(parseInt(n, 16)) : ''))
     .replace(/&nbsp;/gi, ' ').replace(/&copy;/gi, '©').replace(/&quot;/gi, '"').replace(/&(apos|rsquo|lsquo);/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
-const clean = (s: string) => decode(s.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+// The page is written by a stranger. These readers move forward only, so a page full of tags that
+// never close costs no more than a normal one. A pattern such as /<a[^>]*>/ would search to the end
+// of the page again from every "<a". Do not add one here; hostile.test.ts times them.
+
+/** Replaces everything from `open` to the next `close`. Without a close, the rest stays as it is. */
+function cut(html: string, open: string, close: string, by: string): string {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const start = html.indexOf(open, at);
+    const end = start < 0 ? -1 : html.indexOf(close, start + open.length);
+    if (end < 0) return out + html.slice(at);
+    out += html.slice(at, start) + by;
+    at = end + close.length;
+  }
+}
+export const withoutComments = (html: string) => cut(html, '<!--', '-->', '');
+export const stripTags = (html: string) => cut(html, '<', '>', ' ');
+
+/** Comments, scripts, styles and hidden templates taken out. */
+export function withoutCode(page: string): string {
+  const html = withoutComments(page);
+  const open = /<(script|style|template|noscript)\b/gi;
+  const closers = new Map<string, RegExp>();
+  const unclosed = new Set<string>();
+  let out = '';
+  let at = 0;
+  for (let m = open.exec(html); m && unclosed.size < 4; m = open.exec(html)) {
+    const name = m[1].toLowerCase();
+    if (unclosed.has(name)) continue;
+    const closer = closers.get(name) ?? new RegExp(`</${name}>`, 'gi');
+    closers.set(name, closer);
+    closer.lastIndex = open.lastIndex;
+    if (!closer.exec(html)) {
+      unclosed.add(name);
+      continue;
+    }
+    out += `${html.slice(at, m.index)} `;
+    at = open.lastIndex = closer.lastIndex;
+  }
+  return out + html.slice(at);
+}
+
+/** Every opening tag called `name`, as written. */
+export function tags(html: string, name: string): string[] {
+  const open = new RegExp(`<${name}\\b`, 'gi');
+  const out: string[] = [];
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const end = html.indexOf('>', open.lastIndex);
+    if (end < 0) break;
+    out.push(html.slice(m.index, end + 1));
+    open.lastIndex = end + 1;
+  }
+  return out;
+}
+
+/** Where the first <name>...</name> starts, what is inside it, and where it ends. */
+function element(html: string, name: string): { start: number; inside: string; end: number } | null {
+  const open = new RegExp(`<${name}\\b`, 'i').exec(html);
+  const from = open ? html.indexOf('>', open.index) + 1 : 0;
+  if (!open || !from) return null;
+  const closer = new RegExp(`</${name}>`, 'gi');
+  closer.lastIndex = from;
+  const close = closer.exec(html);
+  return close && { start: open.index, inside: html.slice(from, close.index), end: closer.lastIndex };
+}
+function withoutHead(html: string): string {
+  const head = element(html, 'head');
+  return head ? `${html.slice(0, head.start)} ${html.slice(head.end)}` : html;
+}
+
+const clean = (s: string) => decode(stripTags(s)).replace(/\s+/g, ' ').trim();
 const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(2).find((v) => v !== undefined) ?? '';
-const tags = (html: string, name: string) => html.match(new RegExp(`<${name}\\b[^>]*>`, 'gi')) ?? [];
-const withoutCode = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1>/gi, ' ');
 const linksOf = (html: string) => tags(html, 'a').map((t) => decode(attr(t, 'href')).toLowerCase());
 const metaTag = (html: string, key: string, value: string) => tags(html, 'meta').find((t) => attr(t, key).toLowerCase() === value) ?? '';
 
@@ -37,17 +107,17 @@ const PARKED = /domain (is |may be )?for sale|buy this domain|this domain is par
 
 export function analysePage(input: PageInput): Finding[] {
   const { headers, ms, whatsappMarket } = input;
-  const html = input.html.replace(/<!--[\s\S]*?-->/g, '');
+  const html = withoutComments(input.html);
   const noCode = withoutCode(html);
-  const text = clean(noCode.replace(/<head\b[\s\S]*?<\/head>/i, ' '));
-  const title = clean(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '');
+  const text = clean(withoutHead(noCode));
+  const title = clean(element(html, 'title')?.inside ?? '');
   const description = decode(attr(metaTag(html, 'name', 'description'), 'content')).trim();
   const viewport = attr(metaTag(html, 'name', 'viewport'), 'content').toLowerCase();
   const noindex = /noindex/i.test(attr(metaTag(html, 'name', 'robots'), 'content')) || /noindex/i.test(headers['x-robots-tag'] ?? '');
   const links = linksOf(noCode);
   const others = (input.others ?? []).map((o) => {
     const body = withoutCode(o.html);
-    return { path: new URL(o.url).pathname, links: linksOf(body), body, text: clean(body.replace(/<head\b[\s\S]*?<\/head>/i, ' ')) };
+    return { path: new URL(o.url).pathname, links: linksOf(body), body, text: clean(withoutHead(body)) };
   });
   type Seen = { links: string[]; body: string; text: string };
   const imgs = tags(noCode, 'img');
