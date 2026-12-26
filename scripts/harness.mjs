@@ -31,6 +31,11 @@ export async function staffOwner(db, client) {
   /** From whatever it is now. */
   call.setPlan = async (id, plan, status, reason = 'Testing') => {
     const now = (await db.query('select plan, plan_status as status from tenants where id = $1', [id])).rows[0];
+    // Nobody new starts paying after the month (migration 0011), so such a company is made in the database.
+    if (status === 'active' && plan !== 'pilot' && !(await db.query('select 1 from subscription_periods where tenant_id = $1 union all select 1 from subscriptions where tenant_id = $1', [id])).rows.length) {
+      await db.query('select set_plan($1, $2, $3, $4, $5)', [id, plan, status, 'USD', { starter: 2900, growth: 7900, agency: 19900 }[plan]]);
+      Object.assign(now, { plan, status });
+    }
     return call('PATCH', '/api/platform/companies', { id, plan, status, was: now, reason });
   };
   return call;

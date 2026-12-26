@@ -7,5 +7,5 @@ const run = (file) =>
   new Promise((resolve) => {
     spawn(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', fileURLToPath(new URL(file, import.meta.url))], { stdio: 'inherit' }).on('exit', (code) => resolve(code ?? 1));
   });
-const codes = await Promise.all(['./check-app.mjs', './check-product.mjs', './check-workspace.mjs', './check-safety.mjs', './check-people.mjs', './check-access.mjs', './check-staff.mjs'].map(run));
+const codes = await Promise.all(['./check-app.mjs', './check-product.mjs', './check-workspace.mjs', './check-safety.mjs', './check-people.mjs', './check-access.mjs', './check-staff.mjs', './check-billing.mjs'].map(run));
 process.exitCode = codes.some(Boolean) ? 1 : 0;

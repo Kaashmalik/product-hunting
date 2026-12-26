@@ -124,12 +124,13 @@ await withApp(
     });
 
     const actions = {
-      'plans.manage': (c) => c('PATCH', '/api/platform/companies', { id: alpha, plan: 'starter', status: 'active', was: { plan: 'pilot', status: 'pilot' }, reason: REASON }),
+      'plans.manage': (c, more) => c('POST', '/api/platform/subscription', { id: alpha, action: 'start', was: 'pilot', plan: 'starter', cycle: 'month', currency: 'USD', price: 2900, reason: REASON, ...more }),
       'companies.suspend': (c) => c('PATCH', '/api/platform/companies', { id: beta, plan: 'pilot', status: 'suspended', was: { plan: 'pilot', status: 'pilot' }, reason: REASON }),
       'limits.manage': (c) => c('PATCH', '/api/platform/company', { id: beta, limits: { audits: 700, drafts: null, seats: null }, reason: REASON }),
       'features.manage': (c) => c('PATCH', '/api/platform/company', { id: beta, feature: 'ai', enabled: true, reason: REASON }),
       'owners.recover': (c) => c('POST', '/api/platform/company', { id: beta, clearTwoStep: false, reason: REASON }),
       'payments.confirm': (c) => c('PATCH', '/api/platform/invoices', { id: randomUuid, action: 'mark_paid', reference: 'Bank 1', reason: REASON }),
+      'refunds.manage': (c) => c('POST', '/api/platform/refunds', { id: beta, credit: 100, currency: 'USD', reason: REASON }),
       'jobs.retry': (c) => c('POST', '/api/platform/jobs', { id: 999999, reason: REASON }),
       'switches.manage': (c) => c('PATCH', '/api/platform/switches', { name: 'ai', paused: false, reason: REASON }),
       'staff.manage': (c) => c('PATCH', '/api/platform/team', { id: support.id, role: 'admin', was: 'support', reason: REASON }),
@@ -166,10 +167,10 @@ await withApp(
       await assert.rejects(db.query("select staff_act($1, 'plans.manage', 'test', null, null, null, 'A reason', null)", [session]), /STAFF:confirm/);
       expectStatus(await owner.call('POST', '/api/staff/confirm', { code: '000000' }), 400); // the session itself is still good
       expectStatus(await owner.call('POST', '/api/staff/confirm', { code: totp(owner.secret, Date.now() + 30_000) }), 200);
-      expectStatus(await owner.call('PATCH', '/api/platform/companies', { id: alpha, plan: 'starter', status: 'active', was: { plan: 'pilot', status: 'pilot' } }), 400);
+      expectStatus(await actions['plans.manage'](owner.call, { reason: '' }), 400);
       await assert.rejects(db.query("select staff_act($1, 'plans.manage', 'test', null, null, null, ' ', null)", [session]).then(async () => { throw new Error('went through'); }), /STAFF:(reason|confirm)/);
       expectStatus(await actions['plans.manage'](owner.call), 200);
-      const row = await one("select * from staff_log where action = 'plan.changed'");
+      const row = await one("select * from staff_log where action = 'subscription.started'");
       assert.deepEqual([row.name, row.role, row.company, row.reason, row.detail.plan], ['First Owner', 'owner', alpha, REASON, 'starter']);
       const seen = (await a('GET', '/app/audit')).body;
       assert.match(seen, /MTK support/);
@@ -221,14 +222,16 @@ await withApp(
     });
 
     await check('of two people acting at once, one wins and the other is told', async () => {
-      const plan = (who, to) => who.call('PATCH', '/api/platform/companies', { id: beta, plan: to, status: 'active', was: { plan: 'pilot', status: 'pilot' }, reason: REASON });
+      const plan = (who, to) => actions['plans.manage'](who.call, { id: beta, plan: to });
       const both = await Promise.all([plan(owner, 'growth'), plan(admin, 'agency')]);
       assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
       const invoice = (await one("insert into invoices (tenant_id, number, period_start, period_end, currency, lines, total) values ($1, 'MP-TEST-1', '2026-10-01', '2026-11-01', 'USD', '[]', 7900) returning id", [beta])).id;
       const pay = (who) => who.call('PATCH', '/api/platform/invoices', { id: invoice, action: 'mark_paid', reference: 'Bank 77', reason: 'Seen on the statement' });
       expectStatus(await admin.call('PATCH', '/api/platform/invoices', { id: invoice, action: 'mark_paid', reason: 'No reference given' }), 400);
       assert.deepEqual((await Promise.all([pay(owner), pay(admin), pay(owner)])).map((r) => r.status).sort(), [200, 404, 404]);
-      assert.equal((await one("select count(*)::int n from staff_log where action = 'invoice.paid'")).n, 1);
+      assert.equal((await one("select count(*)::int n from staff_log where action = 'payment.confirmed'")).n, 1);
+      const first = (await one("select id from invoices where tenant_id = $1 and kind = 'first'", [beta])).id;
+      expectStatus(await admin.call('PATCH', '/api/platform/invoices', { id: first, action: 'mark_paid', reference: 'Bank 78', reason: 'Seen on the statement' }), 200);
       // Two owners who switch each other off at the same moment cannot leave nobody.
       expectStatus(await owner.call('PATCH', '/api/platform/team', { id: admin.id, role: 'owner', was: 'admin', reason: 'Second owner' }), 200);
       const ownerId = (await one("select id from staff where email = 'owner@staff.example.com'")).id;
