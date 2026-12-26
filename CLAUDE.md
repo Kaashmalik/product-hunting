@@ -5,10 +5,13 @@
 Read README.md first. Rules that are easy to break:
 
 - **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, `platform_switches`, cron, staff routes, and finding the CRM connection that signed an event. A new table needs row security and grants in its migration, and a two-company test in `scripts/check-product.mjs`, `check-workspace.mjs` or `check-safety.mjs`.
-- **Open outside addresses only through `safeFetch`.** The one exception is the fixed OpenStreetMap server.
+- **Open outside addresses only through `safeFetch`.** The exceptions are the fixed OpenStreetMap server and the fixed email providers in `mail.ts`.
 - **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
 - **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.
 - **Nothing is sent to a prospect by the app.** "Asked not to be contacted" is permanent.
+- **Emails go to people who use the app, only through `queueEmail`.** Never log or store a link or token in plain text, and build links with `linkTo`, never from the request.
+- **Seats and invitations change only through the functions in migration 0008,** which lock the company first.
+- **Lists and details go through `hideContacts`,** so people who asked not to be contacted are never shown with contact details.
 - **A page from outside is read in `page-reader.ts`,** with readers that only move forward. No pattern that searches on from every tag.
 - **Plans change only through `set_plan`,** and invoices come from `subscription_periods`. Only staff end a suspension.
 - No Google Maps data. Keep the OpenStreetMap credit wherever its data is shown or exported.

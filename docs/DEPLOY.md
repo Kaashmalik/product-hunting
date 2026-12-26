@@ -13,7 +13,8 @@ Use a new Supabase project and a new Vercel project for this product only. Verce
    - `curl -H "Authorization: Bearer $CRON_SECRET" https://YOUR-DOMAIN/api/cron/daily` answers with `"failed":[]`.
    - Supabase > Advisors > Security: "RLS enabled, no policy" notices are expected. Nothing else should be listed.
 6. **Connect the MTK CRM.** In the CRM create a capture token, as for the browser extension. Here, add it under Settings > CRM connections, accept one test business you own, preview, and send it. It should appear once in Raw leads.
-7. **Turn AI on** when ready: set `ANTHROPIC_API_KEY` from a workspace with its own spending limit and redeploy. Drafts use `claude-opus-5-6`, which needs 30-day data retention at Anthropic; the privacy page says so.
+7. **Turn email on.** Verify a domain with the provider (SPF and DKIM records, and add DMARC yourself), set `EMAIL_PROVIDER`, `EMAIL_API_KEY` and `EMAIL_FROM`, and redeploy. Use a key that may only send. Then confirm your own address under My account and try "Forgot your password?" once.
+8. **Turn AI on** when ready: set `ANTHROPIC_API_KEY` from a workspace with its own spending limit and redeploy. Drafts use `claude-opus-5-6`, which needs 30-day data retention at Anthropic; the privacy page says so.
 
 **Before real customers join:** do the restore drill in [OPERATIONS.md](OPERATIONS.md).
 

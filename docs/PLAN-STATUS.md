@@ -6,15 +6,15 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 
 | | State | Where, and what is different |
 | --- | --- | --- |
-| FR01 Sign-up, sessions | Built | Sign-up code and invites. An owner can require two-step sign-in |
-| FR02 Roles, separate companies | Built | Owner, admin, member, viewer |
+| FR01 Sign-up, sessions | Built | Sign-up code, emailed or copied invitations, confirmed addresses, forgotten passwords, recovery codes. An owner can require two-step sign-in. No live email was sent yet |
+| FR02 Roles, separate companies | Built | Owner, admin, member, viewer. Seats are decided in the database, open invitations included. Members export only when allowed |
 | FR03 CSV import | Built | Mapping, preview, reasons, repeats skipped, do-not-contact list applied |
 | FR04 Search | Built | Country, city, trade, word in the name, limit. OpenStreetMap is the only source and is free, so there is no cost estimate |
 | FR05 Runs | Built | Progress, partly finished, stop, try the failed ones again. No spend per run: checks and searches cost nothing per use |
 | FR06 Company detail | Built | Edit, source, age of the check, missing values, merge |
 | FR07 Website check | Built | Home page and up to two more, robots.txt obeyed, pages listed. A check ends within 45 seconds, and reading a page has its own time and memory limit. **Not measured:** Lighthouse, screenshots, anything that needs a browser |
 | FR08 Score | Built | Parts, weights, unknowns, version, confidence. Weights are 60/20/20, not the plan's |
-| FR09 Prospect list | Built | Search, filters, saved views, tags, owner, selection, export. Businesses that asked not to be contacted are marked in the export, without contact details |
+| FR09 Prospect list | Built | Search, filters, saved views, tags, owner, selection, export. Businesses that asked not to be contacted are marked in lists and exports, without contact details |
 | FR10 Notes, tasks, decisions | Built | Opening a decision again needs a reason |
 | FR11 Overview | Built | 7, 30 or 90 days, 12-week chart with a table |
 | FR12 Spending limits | Built | Reserved before each AI call, per company and for everyone |
@@ -48,4 +48,5 @@ T01 to T14 are covered by `npm test` and `npm run test:app`, with stand-ins for 
 4. Get written rights for any bought list, and a paid or own OpenStreetMap server.
 5. Create the Supabase and Vercel projects, then do a restore drill ([steps](OPERATIONS.md)).
 6. Agree the CRM connection with whoever runs the MTK CRM, and test it with one business you own.
-7. Approve any deployment, live AI use and first outreach.
+7. Choose the email provider and set its domain records.
+8. Approve any deployment, live AI use and first outreach.
