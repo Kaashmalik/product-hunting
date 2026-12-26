@@ -88,16 +88,20 @@ export function BusinessCard({ d, canEdit, act }: { d: ProspectDetails; canEdit:
     >
       {p.contact_hidden && <p className="mb-3 rounded-lg bg-attention-soft p-3 text-sm text-attention">They asked not to be contacted, so their phone, email, website and address are not shown.</p>}
       <dl className="space-y-2 text-sm">
-        <Line label="Phone">{p.phone_e164 && <a href={`tel:${p.phone_e164}`}>{p.phone_e164}</a>}</Line>
-        <Line label="Email">{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}</Line>
-        <Line label="Website">
-          {p.website && (
-            <a href={p.website} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand hover:underline">
-              {p.website}
-            </a>
-          )}
-        </Line>
-        <Line label="Address">{[p.address, p.city, p.region].filter(Boolean).join(', ')}</Line>
+        {!p.contact_hidden && (
+          <>
+            <Line label="Phone">{p.phone_e164 && <a href={`tel:${p.phone_e164}`}>{p.phone_e164}</a>}</Line>
+            <Line label="Email">{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}</Line>
+            <Line label="Website">
+              {p.website && (
+                <a href={p.website} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand hover:underline">
+                  {p.website}
+                </a>
+              )}
+            </Line>
+          </>
+        )}
+        <Line label={p.contact_hidden ? 'Place' : 'Address'}>{[p.address, p.city, p.region].filter(Boolean).join(', ')}</Line>
         <Line label="Source">
           {p.imports?.source_name}
           {p.imports?.source_kind === 'openstreetmap' && ' (© OpenStreetMap contributors)'}

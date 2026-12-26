@@ -22,7 +22,7 @@ export default function EmailSection({ email }: { email: string }) {
     <Card title="Confirm your email address">
       <div className="space-y-3">
         <p className="text-sm text-fg-muted">
-          Open the link we sent to <strong className="font-semibold text-fg">{email}</strong>. You need a confirmed address to invite people.
+          Open the link we sent to <strong className="font-semibold text-fg">{email}</strong>. It shows that password links reach you, and you need it to invite people.
         </p>
         {state === 'sent' ? (
           <p role="status" className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">

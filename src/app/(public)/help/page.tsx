@@ -12,7 +12,7 @@ const QUESTIONS: [string, string][] = [
   ['Who can approve a proposal?', 'Owners and admins. Any change after approval makes it a draft again.'],
   ['Does the app write to anyone?', 'No. You copy a draft or print a proposal and send it yourself. Leads go to your CRM only when you press send, after a preview.'],
   ['A business asked us to stop. What do I do?', 'Reject it with “Asked not to be contacted”. It stays out for good, even if it is imported again.'],
-  ['I lost my password or my phone.', 'An owner or admin can make you a new-password link under Settings. If you are the owner, write to us.'],
+  ['I lost my password or my phone.', 'Use “Forgot your password?” on the sign-in page, or ask an owner or admin for a link. Without your phone, sign in with one of the recovery codes you saved. If you are the owner and have neither, write to us.'],
 ];
 
 export default function HelpPage() {

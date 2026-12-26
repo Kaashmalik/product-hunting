@@ -50,7 +50,7 @@ export default function ProspectView({ id, canEdit, canDelete, canSetUp, address
             {tab === 'evidence' && (
               <>
                 <ScoreCard p={p} />
-                <WebsiteCard d={d} canEdit={canEdit} onCheck={() => act('/api/app/audits', 'POST', { ids: [p.id] })} />
+                <WebsiteCard d={d} canEdit={canEdit && !d.suppressed} onCheck={() => act('/api/app/audits', 'POST', { ids: [p.id] })} />
               </>
             )}
             {tab === 'offer' &&

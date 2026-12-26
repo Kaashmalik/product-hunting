@@ -1,4 +1,3 @@
-import { SEATS } from '@/lib/plans';
 import { canGrantRole, isRole, type Role } from '@/lib/roles';
 import { fail, json, readJson, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
@@ -7,7 +6,7 @@ import { audit, rateLimited } from '@/lib/server/ops';
 import { passwordResetLink } from '@/lib/server/reset';
 import { hashToken, newToken, type Session } from '@/lib/server/session';
 import { linkTo } from '@/lib/server/site';
-import { PLANS } from '@/lib/plans';
+import { PLANS, SEATS } from '@/lib/plans';
 import { bool, email as cleanEmail, uuid } from '@/lib/validate';
 
 const INVITE_DAYS = 7;
@@ -80,6 +79,9 @@ export function POST(req: Request) {
     // An unconfirmed address could be anyone's, so it cannot make us write to strangers.
     if (emailReady() && !s.emailVerified) return fail('Confirm your own email address first. Open My account to get the link again.', 403);
     if (await rateLimited(`invites:${s.tenantId}`, 60 * 60_000, 60)) return fail('Many invitations were sent this hour. Try again later.', 429);
+    // Per mailbox, whoever asks, so invitations cannot be used to bother someone.
+    const flooded = (to: string) => emailed && rateLimited(`invite-mail:${to}`, 60 * 60_000, 5);
+    const FLOODED = 'Several emails went to that address already. Ask them to look in their spam folder, or try again in an hour.';
     const token = newToken();
     const link = { p_by: s.memberId, p_token_hash: hashToken(token), p_expires: inDays(INVITE_DAYS), p_emailed: emailed, p_limits: SEATS };
 
@@ -88,6 +90,7 @@ export function POST(req: Request) {
       const open = id ? await db.one<InviteRow>('invites', { id: `eq.${id}`, accepted_at: 'is.null', member_id: 'is.null', select: 'id,email,role' }) : null;
       if (!open) return fail('That invitation was not found.', 404);
       if (!canGrantRole(s.role, open.role)) return fail('You cannot give that role.', 403);
+      if (await flooded(open.email)) return fail(FLOODED, 429);
       const { problem } = await db.rpc<{ problem?: string }>('renew_invite', { p_invite: open.id, ...link });
       if (problem) return refused(s, problem);
       // One that is still waiting to go out holds the old link.
@@ -99,6 +102,7 @@ export function POST(req: Request) {
     const email = cleanEmail(body.email);
     if (!email) return fail('Enter a valid email address.');
     if (!isRole(body.role) || !canGrantRole(s.role, body.role)) return fail('You cannot give that role.');
+    if (await flooded(email)) return fail(FLOODED, 429);
     const made = await db.rpc<{ id: string; problem?: string }>('invite_member', { p_email: email, p_role: body.role, ...link });
     if (made.problem) return refused(s, made.problem);
     await audit(s.tenantId, s.memberId, 'member.invited', email, { role: body.role });

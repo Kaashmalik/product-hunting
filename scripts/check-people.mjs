@@ -123,6 +123,12 @@ await withApp(
       expectStatus(await accept(old), 410);
       expectStatus(await a('DELETE', '/api/app/team', { inviteId: id }), 200);
       expectStatus(await accept(fresh), 410);
+      // One mailbox gets at most five invitation emails an hour, whoever asks.
+      for (let i = 0; i < 3; i += 1) {
+        expectStatus(await invite(a, 'again@example.com'), 200);
+        expectStatus(await a('DELETE', '/api/app/team', { inviteId: (await team(a)).invites.find((x) => x.email === 'again@example.com').id }), 200);
+      }
+      expectStatus(await invite(a, 'again@example.com'), 429);
       const shared = await a('POST', '/api/app/team', { email: 'byhand@example.com', role: 'member', share: true });
       assert.match(shared.body.link, /\/invite\//);
       expectStatus(await accept(shared.body.link.split('/').pop(), 'By Hand'), 200);

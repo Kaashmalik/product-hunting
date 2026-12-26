@@ -188,7 +188,7 @@ function Person({ m, me, fixed, grantable, busy, byEmail, send }: { m: MemberRow
         <>
           {m.role === 'member' && (
             <label className="flex h-8 items-center gap-2 text-xs font-medium">
-              <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={m.can_export} disabled={busy} aria-label={`${m.name} may export prospects`} onChange={(e) => send('PATCH', { memberId: m.id, canExport: e.target.checked }, e.target.checked ? `${m.name} can now export prospects.` : `${m.name} can no longer export prospects.`)} />
+              <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={m.can_export} disabled={busy} aria-label={`May export: ${m.name}`} onChange={(e) => send('PATCH', { memberId: m.id, canExport: e.target.checked }, e.target.checked ? `${m.name} can now export prospects.` : `${m.name} can no longer export prospects.`)} />
               May export
             </label>
           )}
@@ -199,7 +199,7 @@ function Person({ m, me, fixed, grantable, busy, byEmail, send }: { m: MemberRow
               </option>
             ))}
           </Select>
-          <Button size="sm" disabled={busy} onClick={() => send('POST', { resetMemberId: m.id }, `${m.name} gets an email with a new password link.`)} aria-label={`New password link for ${m.name}`}>
+          <Button size="sm" disabled={busy} onClick={() => send('POST', { resetMemberId: m.id }, `${m.name} gets an email with a new password link.`)} aria-label={`${byEmail ? 'Email a password link' : 'New password link'}: ${m.name}`}>
             {byEmail ? 'Email a password link' : 'New password link'}
           </Button>
           <Button size="sm" tone={m.active ? 'danger' : 'secondary'} disabled={busy} aria-label={`Turn access ${m.active ? 'off' : 'on'} for ${m.name}`} onClick={() => send('PATCH', { memberId: m.id, active: !m.active }, m.active ? `${m.name} was signed out and can no longer sign in.` : `${m.name} can sign in again.`)}>
