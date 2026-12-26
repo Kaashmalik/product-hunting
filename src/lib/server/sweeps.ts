@@ -48,7 +48,7 @@ export async function planStatuses(now = Date.now()): Promise<number> {
     const next = late.has(t.id) ? 'past_due' : 'active';
     if (next === t.plan_status) continue;
     // Only if nobody changed it since it was read, for example a member of staff.
-    if (!(await systemDb.update('tenants', { id: `eq.${t.id}`, plan_status: `eq.${t.plan_status}` }, { plan_status: next })).length) continue;
+    if (!(await tenantDb(t.id).rpc<boolean>('set_overdue', { p_late: next === 'past_due' }))) continue;
     await audit(t.id, 'system', `plan.${next}`);
     changed += 1;
   }
@@ -96,6 +96,8 @@ export async function expiredLists(now = Date.now()): Promise<number> {
 export async function retention(now = Date.now()): Promise<void> {
   const before = (days: number) => `lt.${new Date(now - days * DAY).toISOString()}`;
   await systemDb.remove('audit_log', { at: before(730) });
+  await systemDb.rpc('staff_log_expire');
+  await systemDb.remove('staff_sessions', { expires_at: before(0) });
   await systemDb.remove('error_log', { at: before(90) });
   await systemDb.remove('jobs', { status: 'in.(done,failed)', run_at: before(30) });
   await systemDb.remove('runs', { created_at: before(365) });

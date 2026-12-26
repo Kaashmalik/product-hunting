@@ -6,7 +6,7 @@ import { audit, rateLimited } from '@/lib/server/ops';
 import { passwordResetLink } from '@/lib/server/reset';
 import { hashToken, newToken, type Session } from '@/lib/server/session';
 import { linkTo } from '@/lib/server/site';
-import { PLANS, SEATS } from '@/lib/plans';
+import { limitsFor, SEATS } from '@/lib/plans';
 import { bool, email as cleanEmail, uuid } from '@/lib/validate';
 
 const INVITE_DAYS = 7;
@@ -28,7 +28,7 @@ export function GET(req: Request) {
     return json({
       members,
       invites: invites.map((i) => ({ ...i, expired: new Date(i.expires_at).getTime() <= Date.now(), email_status: newest.get(i.id) ?? null })),
-      seats: { used, limit: PLANS[s.tenant.plan].seats },
+      seats: { used, limit: limitsFor(s.tenant).seats },
       emailReady: emailReady(),
     });
   });
@@ -38,8 +38,8 @@ const mayManage = (s: Session, target: { role: string }) => target.role !== 'own
 
 /** What the database said no to (migration 0008), in words. */
 function refused(s: Session, problem: string): Response {
-  const { name, seats } = PLANS[s.tenant.plan];
-  if (problem === 'full') return fail(`The ${name} plan has ${seats} seats, and all are in use. Open invitations hold a seat too. Take one back, turn someone’s access off, or choose a larger plan.`, 402);
+  const { seats } = limitsFor(s.tenant);
+  if (problem === 'full') return fail(`Your plan has ${seats} seats, and all are in use. Open invitations hold a seat too. Take one back, turn someone’s access off, or choose a larger plan.`, 402);
   if (problem === 'closed') return fail('This account is paused or closed, so nobody new can join. Contact MTK support.', 409);
   if (problem === 'member') return fail('That person is already on your team.', 409);
   if (problem === 'pending') return fail('That person already has an open invitation. Send it again from the list.', 409);

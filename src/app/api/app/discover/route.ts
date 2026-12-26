@@ -13,7 +13,7 @@ export function POST(req: Request) {
     if (blocked) return fail(blocked, 402);
     const params = cleanSearch(await readJson(req));
     if (typeof params === 'string') return fail(params);
-    const paused = await pausedMessage('search');
+    const paused = await pausedMessage('search', s.tenantId);
     if (paused) return fail(paused, 503);
     // The search server is shared with the whole world: be polite, per company and in total.
     if ((await rateLimited(`discover:${s.tenantId}`, 60 * 60_000, 20)) || (await rateLimited('discover', 60 * 60_000, 100))) return fail('Too many searches this hour. Try again later.', 429);

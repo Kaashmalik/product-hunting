@@ -39,7 +39,7 @@ export function POST(req: Request) {
     const hash = payloadHash(payload);
     if (body.dryRun === true) return json({ payload, hash, sendId: id });
     if (body.hash !== hash) return fail('This prospect changed since the preview. Preview it again before sending.', 409);
-    const paused = await pausedMessage('crm');
+    const paused = await pausedMessage('crm', s.tenantId);
     if (paused) return fail(paused, 503);
 
     // Only one of two simultaneous clicks gets a row back.

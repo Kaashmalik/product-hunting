@@ -20,15 +20,6 @@ export async function audit(tenantId: string | null, actor: Actor, action: strin
   }
 }
 
-/**
- * A staff action. The company sees that MTK support did it; who and why stay in the staff log
- * (rows without a company). The name is what the caller typed: the shared secret cannot prove it.
- */
-export async function auditStaff(req: Request, by: string, companyId: string | null, action: string, target?: string, detail: Record<string, unknown> = {}, reason?: string | null): Promise<void> {
-  await audit(null, 'staff', action, target, { ...detail, by, ...(reason ? { reason } : {}), ...(companyId ? { company: companyId } : {}), network: clientIp(req) });
-  if (companyId) await audit(companyId, 'staff', action, target, detail);
-}
-
 /** Records an error for the ops view and the daily alert. Message only, no payloads. */
 export async function logError(source: string, error: unknown, tenantId?: string | null): Promise<void> {
   const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);

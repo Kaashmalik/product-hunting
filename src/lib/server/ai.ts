@@ -3,7 +3,7 @@ import { DRAFT_SCHEMA, draftProblem, evidenceFrom, type Draft, type Evidence } f
 import type { Finding } from '@/lib/audit';
 import { MARKETS } from '@/lib/markets';
 import { COUNTRIES, COUNTRY_CODES } from '@/lib/places';
-import { PLANS } from '@/lib/plans';
+import { limitsFor } from '@/lib/plans';
 import type { Offer, Prospect, Tenant } from '@/lib/types';
 import { oneOf } from '@/lib/validate';
 import { tenantDb } from '@/lib/server/db';
@@ -64,7 +64,7 @@ export async function writeDraft(tenant: Tenant, memberId: string, memberName: s
 
   // At least 2 characters per token, so this is above the real input size.
   const reserve = Math.ceil(((SYSTEM.length + prompt.length + JSON.stringify(DRAFT_SCHEMA).length) / 2 + 1_000) * PRICE.input + MAX_OUTPUT * PRICE.output);
-  const slot = await db.rpc<{ id?: string; blocked?: string }>('reserve_ai', { p_member: memberId, p_prospect: p.id, p_model: MODEL, p_micros: reserve, p_run_limit: PLANS[tenant.plan].drafts, p_platform_micros: platformCapMicros() });
+  const slot = await db.rpc<{ id?: string; blocked?: string }>('reserve_ai', { p_member: memberId, p_prospect: p.id, p_model: MODEL, p_micros: reserve, p_run_limit: limitsFor(tenant).drafts, p_platform_micros: platformCapMicros() });
   if (!slot.id) return { error: BLOCKED[slot.blocked ?? ''] ?? 'AI drafts are not available right now.' };
   const settle = (patch: Record<string, unknown>) => db.update('ai_runs', { id: `eq.${slot.id}` }, patch);
 

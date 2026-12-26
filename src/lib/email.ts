@@ -1,4 +1,5 @@
 import { ROLE_NAMES, type Role } from '@/lib/roles';
+import { STAFF_ROLE_NAMES, type StaffRole } from '@/lib/staff';
 
 /**
  * Emails to people who use the app. Pure, so every one can be tested as text. Nothing here is ever
@@ -11,9 +12,12 @@ export type EmailContent =
   | { kind: 'password_changed' }
   | { kind: 'two_step_off' }
   | { kind: 'recovery_code_used'; left: number }
-  | { kind: 'support_link'; clearedTwoStep: boolean };
+  | { kind: 'support_link'; clearedTwoStep: boolean; link: string }
+  | { kind: 'staff_invite'; role: StaffRole; link: string; hours: number }
+  | { kind: 'staff_reset'; link: string; hours: number }
+  | { kind: 'staff_changed'; what: string };
 export type EmailKind = EmailContent['kind'];
-export const EMAIL_KINDS: readonly EmailKind[] = ['invite', 'verify', 'reset', 'password_changed', 'two_step_off', 'recovery_code_used', 'support_link'];
+export const EMAIL_KINDS: readonly EmailKind[] = ['invite', 'verify', 'reset', 'password_changed', 'two_step_off', 'recovery_code_used', 'support_link', 'staff_invite', 'staff_reset', 'staff_changed'];
 
 const NOT_YOU = 'If this was not you, choose a new password now with "Forgot your password?" on the sign-in page, and tell your company’s owner.';
 /** Names come from people: one line, no surprises. */
@@ -63,8 +67,27 @@ function parts(e: EmailContent): Parts {
       return {
         subject: 'MTK support made a new password link for you',
         title: 'MTK support made a new password link for you',
-        body: [`MTK support made a link that sets a new password for your account${e.clearedTwoStep ? ', and turned off two-step sign-in' : ''}.`, 'If you did not ask for this, tell MTK support at once.'],
+        body: [`MTK support made a link that sets a new password for your account${e.clearedTwoStep ? ', and turned off two-step sign-in' : ''}.`, 'It works once, for 24 hours, and signs you out on every device. If you did not ask for this, do not use it, and tell MTK at once.'],
+        button: { label: 'Choose a new password', link: e.link },
       };
+    case 'staff_invite':
+      return {
+        subject: 'You were added to MTK staff',
+        title: 'Open your staff account',
+        body: [`You were added as ${STAFF_ROLE_NAMES[e.role].toLowerCase()}. Choose a password, then set up two-step sign-in. You need an authenticator app on your phone.`],
+        button: { label: 'Open your account', link: e.link },
+        end: `The link works once, for ${e.hours} hours. If you do not work with MTK Codex, ignore this email.`,
+      };
+    case 'staff_reset':
+      return {
+        subject: 'Choose a new staff password',
+        title: 'Choose a new staff password',
+        body: ['Someone asked for a new password for your MTK staff account. It signs you out everywhere. You still need the code from your authenticator app.'],
+        button: { label: 'Choose a new password', link: e.link },
+        end: `The link works once, for ${e.hours} ${e.hours === 1 ? 'hour' : 'hours'}. If you did not ask, tell a platform owner.`,
+      };
+    case 'staff_changed':
+      return { subject: 'Your staff account was changed', title: 'Your staff account was changed', body: [e.what, 'If this was not you, tell a platform owner at once.'] };
   }
 }
 

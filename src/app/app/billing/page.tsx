@@ -1,5 +1,5 @@
 import { Card, Chip, PageHeader, UsageBar } from '@/components/ui';
-import { currencyFor, formatMoney, INVOICE_DUE_DAYS, planWorks, PLANS, type Currency } from '@/lib/plans';
+import { currencyFor, formatMoney, INVOICE_DUE_DAYS, limitsFor, planWorks, PLANS, type Currency } from '@/lib/plans';
 import { tenantDb } from '@/lib/server/db';
 import { requirePageSession } from '@/lib/server/session';
 import type { InvoiceRow } from '@/lib/types';
@@ -21,6 +21,7 @@ export default async function BillingPage() {
     db.one<{ price: number; currency: Currency }>('subscription_periods', { ended_on: 'is.null', select: 'price,currency' }),
   ]);
   const plan = PLANS[s.tenant.plan];
+  const limits = limitsFor(s.tenant);
   // What was agreed when the plan started, not today's price list.
   const currency = agreed?.currency ?? currencyFor(s.tenant.country);
   const price = Number(agreed?.price ?? plan.price[currency]);
@@ -28,10 +29,10 @@ export default async function BillingPage() {
   const howToPay = (process.env.PAYMENT_INSTRUCTIONS || '').trim();
   const drafts = runs.filter((r) => r.status !== 'failed').length;
   const use = [
-    { label: 'Website checks', used: checks, limit: plan.audits, text: `${checks.toLocaleString('en')} of ${plan.audits.toLocaleString('en')}` },
-    { label: 'AI drafts', used: drafts, limit: plan.drafts, text: `${drafts} of ${plan.drafts}` },
+    { label: 'Website checks', used: checks, limit: limits.audits, text: `${checks.toLocaleString('en')} of ${limits.audits.toLocaleString('en')}` },
+    { label: 'AI drafts', used: drafts, limit: limits.drafts, text: `${drafts} of ${limits.drafts}` },
     { label: 'AI spending', used: spent * 100, limit: s.tenant.ai_monthly_cents, text: `$${spent.toFixed(2)} of $${(s.tenant.ai_monthly_cents / 100).toFixed(2)}` },
-    { label: 'Seats', used: seats, limit: plan.seats, text: `${seats} of ${plan.seats}` },
+    { label: 'Seats', used: seats, limit: limits.seats, text: `${seats} of ${limits.seats}` },
   ];
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">

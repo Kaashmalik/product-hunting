@@ -15,6 +15,13 @@ export const PLANS: Record<PlanId, Plan> = {
   agency: { name: 'Agency', price: { PKR: 54_999_00, USD: 199_00 }, audits: 10_000, drafts: 600, seats: 25 },
 };
 
+/** What a company may use a month: its plan, unless staff agreed something else with it. */
+export type Limits = Pick<Plan, 'audits' | 'drafts' | 'seats'>;
+export const limitsFor = (t: { plan: PlanId; limits?: Partial<Limits> }): Limits => {
+  const { audits, drafts, seats } = PLANS[t.plan];
+  return { audits, drafts, seats, ...t.limits };
+};
+
 /** Seats per plan, for the database functions that decide who fits (migration 0008). */
 export const SEATS = Object.fromEntries(PLAN_IDS.map((id) => [id, PLANS[id].seats]));
 

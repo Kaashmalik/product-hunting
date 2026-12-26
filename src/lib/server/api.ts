@@ -67,39 +67,38 @@ export async function hideContacts<T extends Pick<Prospect, 'id' | 'status'>>(s:
 }
 export const SUPPRESSED = 'They asked not to be contacted, so nothing new can be made for them.';
 
-/** Shortest secret each kind of route accepts. A shorter or missing one closes the routes. */
-const SECRET_MIN = { PLATFORM_ADMIN_SECRET: 32, CRON_SECRET: 16 };
+/** A shorter or missing cron secret closes the cron routes. */
+const SECRET_MIN = 16;
 const GUESSES = 10;
 const GUESS_WINDOW_MS = 15 * 60_000;
 
 /**
- * Staff and cron routes: null when the request may go on, else the answer to give. After ten wrong
- * secrets a network waits, and then even the right one is refused, so a guess that hits looks like
- * any other. This is one shared secret, not staff accounts: it cannot prove who is calling.
+ * Cron routes: null when the request may go on, else the answer to give. After ten wrong secrets a
+ * network waits, and then even the right one is refused, so a guess that hits looks like any other.
+ * People never use this; staff sign in (staff.ts).
  */
-export const bearerProblem = (req: Request, secretEnv: keyof typeof SECRET_MIN): Promise<Response | null> =>
-  checkBearer(req, secretEnv).catch((error) => {
+export const cronProblem = (req: Request): Promise<Response | null> =>
+  checkBearer(req).catch((error) => {
     if (error instanceof LimitsUnavailable) return unavailable();
     throw error;
   });
 
-async function checkBearer(req: Request, secretEnv: keyof typeof SECRET_MIN): Promise<Response | null> {
-  const key = `secret:${secretEnv}:${clientIp(req)}`;
+async function checkBearer(req: Request): Promise<Response | null> {
+  const key = `secret:cron:${clientIp(req)}`;
   const wait = () => fail('Too many wrong tries. Wait 15 minutes.', 429);
   if (await limitReached(key, GUESSES)) return wait();
-  if (bearerOk(req, secretEnv)) return null;
+  if (bearerOk(req)) return null;
   if (!(await rateLimited(key, GUESS_WINDOW_MS, GUESSES))) return fail('Not allowed.', 401);
-  await logError('secret', `Too many wrong tries for ${secretEnv} from one network.`);
+  await logError('secret', `Too many wrong tries for the cron secret from one network.`);
   return wait();
 }
 
 /** `Authorization: Bearer <secret>`, compared in constant time. */
-function bearerOk(req: Request, secretEnv: keyof typeof SECRET_MIN): boolean {
-  const secret = (process.env[secretEnv] || '').trim();
-  if (secretEnv === 'PLATFORM_ADMIN_SECRET' && secret === (process.env.CRON_SECRET || '').trim()) return false;
+function bearerOk(req: Request): boolean {
+  const secret = (process.env.CRON_SECRET || '').trim();
   const given = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '';
   const digest = (v: string) => createHash('sha256').update(v).digest();
-  return secret.length >= SECRET_MIN[secretEnv] && timingSafeEqual(digest(given), digest(secret));
+  return secret.length >= SECRET_MIN && timingSafeEqual(digest(given), digest(secret));
 }
 
 /** JSON body as a plain object; anything else becomes {}. Capped at 1 MB unless told otherwise. */

@@ -15,7 +15,9 @@ export type ShellUser = { name: string; email: string; role: string; business: s
 
 const GROUPS: NavItem['group'][] = ['Work', 'Win', 'Admin'];
 const GROUP_LABELS: Record<NavItem['group'], string> = { Work: 'Find and decide', Win: 'Offer and win', Admin: 'Company' };
-const HOME = '/app';
+/** Where this shell lives. The staff portal passes its own; everything else is the customer app. */
+export type Place = { home: string; login: string; logout: string; groups: Record<NavItem['group'], string> };
+const APP: Place = { home: '/app', login: '/login', logout: '/api/auth/logout', groups: GROUP_LABELS };
 
 const initials = (name: string) =>
   name
@@ -25,7 +27,7 @@ const initials = (name: string) =>
     .map((p) => p[0]?.toUpperCase())
     .join('') || 'MP';
 
-function NavList({ items, pathname, compact = false, onNavigate }: { items: NavItem[]; pathname: string; compact?: boolean; onNavigate?: () => void }) {
+function NavList({ items, pathname, place, compact = false, onNavigate }: { items: NavItem[]; pathname: string; place: Place; compact?: boolean; onNavigate?: () => void }) {
   return (
     <nav aria-label="App sections" className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
       {GROUPS.map((group) => {
@@ -33,10 +35,10 @@ function NavList({ items, pathname, compact = false, onNavigate }: { items: NavI
         if (!list.length) return null;
         return (
           <div key={group}>
-            {compact ? <hr className="mx-2 mb-2 border-line first:hidden" /> : <p className="mb-1 px-3 text-xs font-medium text-fg-subtle">{GROUP_LABELS[group]}</p>}
+            {compact ? <hr className="mx-2 mb-2 border-line first:hidden" /> : <p className="mb-1 px-3 text-xs font-medium text-fg-subtle">{place.groups[group]}</p>}
             <ul className="space-y-0.5">
               {list.map((item) => {
-                const active = pathname === item.href || (item.href !== HOME && pathname.startsWith(`${item.href}/`));
+                const active = pathname === item.href || (item.href !== place.home && pathname.startsWith(`${item.href}/`));
                 return (
                   <li key={item.href}>
                     <Link
@@ -103,13 +105,13 @@ function Preferences() {
   );
 }
 
-function UserCard({ user, compact = false }: { user: ShellUser; compact?: boolean }) {
+function UserCard({ user, place, compact = false }: { user: ShellUser; place: Place; compact?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function logout() {
     setBusy(true);
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    router.replace('/login');
+    await fetch(place.logout, { method: 'POST' }).catch(() => {});
+    router.replace(place.login);
     router.refresh();
   }
   if (compact) {
@@ -140,7 +142,7 @@ function UserCard({ user, compact = false }: { user: ShellUser; compact?: boolea
   );
 }
 
-export default function AppShell({ nav, user, actions, children }: { nav: NavItem[]; user: ShellUser; actions: PaletteItem[]; children: React.ReactNode }) {
+export default function AppShell({ nav, user, actions, children, place = APP }: { place?: Place; nav: NavItem[]; user: ShellUser; actions: PaletteItem[]; children: React.ReactNode }) {
   const pathname = usePathname();
   const [drawer, setDrawer] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -159,7 +161,7 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
       localStorage.setItem('sidebar', compact ? 'full' : 'small');
     } catch {}
   }
-  const here = [...nav].sort((a, b) => b.href.length - a.href.length).find((i) => pathname === i.href || (i.href !== HOME && pathname.startsWith(`${i.href}/`)));
+  const here = [...nav].sort((a, b) => b.href.length - a.href.length).find((i) => pathname === i.href || (i.href !== place.home && pathname.startsWith(`${i.href}/`)));
 
   useEffect(() => {
     if (!drawer) return;
@@ -187,12 +189,12 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
       </a>
       <aside className={`no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line bg-elevated lg:flex ${compact ? 'w-16' : 'w-60'}`} aria-label="Navigation">
         <div className={`flex h-16 items-center ${compact ? 'justify-center' : 'px-4'}`}>
-          <Link href="/app">
+          <Link href={place.home}>
             <Logo compact={compact} />
           </Link>
         </div>
-        <NavList items={nav} pathname={pathname} compact={compact} />
-        <UserCard user={user} compact={compact} />
+        <NavList items={nav} place={place} pathname={pathname} compact={compact} />
+        <UserCard user={user} place={place} compact={compact} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -209,7 +211,7 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
           <button type="button" onClick={() => setDrawer(true)} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Open menu" aria-expanded={drawer}>
             <Icon name="menu" className="size-5" />
           </button>
-          <Link href="/app" className="min-w-0 flex-1">
+          <Link href={place.home} className="min-w-0 flex-1">
             <Logo compact />
           </Link>
           <button type="button" onClick={() => window.dispatchEvent(new Event(PALETTE_EVENT))} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Search and jump">
@@ -229,8 +231,8 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
                 <Icon name="x" />
               </button>
             </div>
-            <NavList items={nav} pathname={pathname} onNavigate={() => setDrawer(false)} />
-            <UserCard user={user} />
+            <NavList items={nav} place={place} pathname={pathname} onNavigate={() => setDrawer(false)} />
+            <UserCard user={user} place={place} />
           </div>
         </div>
       )}

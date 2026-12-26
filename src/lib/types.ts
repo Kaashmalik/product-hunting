@@ -4,7 +4,7 @@ import type { AuditOutcome, Finding, Look } from '@/lib/audit';
 import type { CrmStage } from '@/lib/crm-events';
 import type { Concept } from '@/lib/concept';
 import type { Draft, Evidence } from '@/lib/draft';
-import type { Currency, InvoiceLine, PlanId, PlanStatus } from '@/lib/plans';
+import type { Currency, InvoiceLine, Limits, PlanId, PlanStatus } from '@/lib/plans';
 import type { PriceCurrency, Proposal, ProposalState } from '@/lib/proposal';
 import type { ScoreDetail } from '@/lib/score';
 import type { Mapping, ParsedRow, RowNote } from '@/lib/prospect-import';
@@ -17,6 +17,8 @@ export type Tenant = {
   timezone: string;
   plan: PlanId;
   plan_status: PlanStatus;
+  /** Set by staff; ask limitsFor() in plans.ts. */
+  limits: Partial<Limits>;
   active_since: string | null;
   sender_name: string | null;
   sender_about: string | null;

@@ -5,6 +5,16 @@ import { useEffect, useState } from 'react';
 
 /** Small shared building blocks in the MTK Codex style. */
 
+/** `data` is the whole answer, for the few callers that need more than the message. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly data: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T = Record<string, unknown>>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json: body, ...rest } = init;
   const res = await fetch(path, {
@@ -14,9 +24,9 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   // A full reload on purpose: it drops every piece of client state from the ended session.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/api/auth')) window.location.assign('/login');
-  if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  const staff = path.startsWith('/api/platform') || path === '/api/staff/account';
+  if (res.status === 401 && typeof window !== 'undefined' && (staff || !/^\/api\/(auth|staff)/.test(path))) window.location.assign(staff ? '/staff/login' : '/login');
+  if (!res.ok) throw new ApiError(data.error || 'Something went wrong. Try again.', data);
   return data;
 }
 

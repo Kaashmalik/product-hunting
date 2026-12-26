@@ -12,7 +12,7 @@ export function POST(req: Request) {
   return withMember(req, 'prospects.write', async (s) => {
     const blocked = planBlock(s);
     if (blocked) return fail(blocked, 402);
-    const paused = await pausedMessage('concepts');
+    const paused = await pausedMessage('concepts', s.tenantId);
     if (paused) return fail(paused, 503);
     const body = await readJson(req);
     const id = uuid(body.prospectId);

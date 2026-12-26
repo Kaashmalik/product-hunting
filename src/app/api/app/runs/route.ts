@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { PLANS } from '@/lib/plans';
+import { limitsFor } from '@/lib/plans';
 import type { Run } from '@/lib/runs';
 import { fail, json, planBlock, readJson, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
@@ -19,7 +19,7 @@ export function POST(req: Request) {
   return withMember(req, 'prospects.write', async (s) => {
     const blocked = planBlock(s);
     if (blocked) return fail(blocked, 402);
-    const paused = await pausedMessage('checks');
+    const paused = await pausedMessage('checks', s.tenantId);
     if (paused) return fail(paused, 503);
     const id = uuid((await readJson(req)).retry);
     if (!id) return fail('Choose a run.');
@@ -28,7 +28,7 @@ export function POST(req: Request) {
     if (!run) return fail('That run was not found.', 404);
     const failed = await db.selectAll<{ prospect_id: string }>('audits', { run_id: `eq.${id}`, status: 'eq.failed', select: 'prospect_id,id' });
     if (!failed.length) return fail('Nothing in that run failed.');
-    const result = await db.rpc<{ queued: number; overLimit: number }>('start_check_run', { p_member: s.memberId, p_ids: failed.map((a) => a.prospect_id), p_limit: PLANS[s.tenant.plan].audits, p_label: `Again: ${run.label.replace(/^Again: /, '')}` });
+    const result = await db.rpc<{ queued: number; overLimit: number }>('start_check_run', { p_member: s.memberId, p_ids: failed.map((a) => a.prospect_id), p_limit: limitsFor(s.tenant).audits, p_label: `Again: ${run.label.replace(/^Again: /, '')}` });
     if (!result.queued) return fail(result.overLimit ? 'You have used all the website checks in your plan this month.' : 'Those are already being checked again.', result.overLimit ? 402 : 409);
     await audit(s.tenantId, s.memberId, 'run.tried_again', id, { count: result.queued });
     after(() => runDueJobs());

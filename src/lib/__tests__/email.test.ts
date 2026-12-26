@@ -9,7 +9,10 @@ const ALL: EmailContent[] = [
   { kind: 'password_changed' },
   { kind: 'two_step_off' },
   { kind: 'recovery_code_used', left: 3 },
-  { kind: 'support_link', clearedTwoStep: true },
+  { kind: 'support_link', clearedTwoStep: true, link: LINK },
+  { kind: 'staff_invite', role: 'support', link: LINK, hours: 24 },
+  { kind: 'staff_reset', link: LINK, hours: 1 },
+  { kind: 'staff_changed', what: 'Your password was changed.' },
 ];
 
 describe('emails', () => {

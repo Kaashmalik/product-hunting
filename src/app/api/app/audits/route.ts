@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { PLANS } from '@/lib/plans';
+import { limitsFor } from '@/lib/plans';
 import { fail, json, planBlock, readJson, SUPPRESSED, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { runDueJobs } from '@/lib/server/jobs';
@@ -16,7 +16,7 @@ export function GET(req: Request) {
     const now = new Date();
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
     const [waiting, used] = await Promise.all([db.count('audits', { status: 'eq.queued' }), db.count('audits', { created_at: `gte.${month}`, status: 'neq.cancelled' })]);
-    const limit = PLANS[s.tenant.plan].audits;
+    const limit = limitsFor(s.tenant).audits;
     return json({ waiting, used, limit, left: Math.max(0, limit - used) });
   });
 }
@@ -26,7 +26,7 @@ export function POST(req: Request) {
   return withMember(req, 'prospects.write', async (s) => {
     const blocked = planBlock(s);
     if (blocked) return fail(blocked, 402);
-    const paused = await pausedMessage('checks');
+    const paused = await pausedMessage('checks', s.tenantId);
     if (paused) return fail(paused, 503);
     if (await rateLimited(`audits:${s.tenantId}`, 60 * 60_000, 200)) return fail('Too many requests this hour. Wait a while and try again.', 429);
     const body = await readJson(req);
@@ -39,7 +39,7 @@ export function POST(req: Request) {
       ids = Array.isArray(body.ids) ? body.ids.slice(0, 500).flatMap((v) => uuid(v) ?? []) : [];
       if (!ids.length) return fail('Choose at least one prospect.');
     }
-    const result = await db.rpc<{ queued: number; overLimit: number; suppressed: number; left: number; runId?: string }>('start_check_run', { p_member: s.memberId, p_ids: ids, p_limit: PLANS[s.tenant.plan].audits, p_label: body.unchecked === true ? 'All unchecked prospects' : ids.length === 1 ? 'One prospect' : `${ids.length} chosen prospects` });
+    const result = await db.rpc<{ queued: number; overLimit: number; suppressed: number; left: number; runId?: string }>('start_check_run', { p_member: s.memberId, p_ids: ids, p_limit: limitsFor(s.tenant).audits, p_label: body.unchecked === true ? 'All unchecked prospects' : ids.length === 1 ? 'One prospect' : `${ids.length} chosen prospects` });
     if (!result.queued && result.overLimit) return fail('You have used all the website checks in your plan this month.', 402);
     if (!result.queued && result.suppressed) return fail(SUPPRESSED, 409);
     if (result.queued) {

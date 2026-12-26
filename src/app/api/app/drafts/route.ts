@@ -16,7 +16,7 @@ export function POST(req: Request) {
     const blocked = planBlock(s);
     if (blocked) return fail(blocked, 402);
     if (!aiReady()) return fail('AI drafts are not turned on yet. Ask MTK support.', 503);
-    const paused = await pausedMessage('ai');
+    const paused = await pausedMessage('ai', s.tenantId);
     if (paused) return fail(paused, 503);
     if (await rateLimited(`drafts:${s.tenantId}`, 60_000, 10)) return fail('Too many drafts at once. Wait a minute.', 429);
     const id = uuid((await readJson(req)).prospectId);

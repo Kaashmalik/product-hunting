@@ -31,4 +31,20 @@ describe('upgrading a database that is in use', () => {
     expect((await db.query("select device, expires_at > now() as open from sessions")).rows).toEqual([{ device: 'Unknown device', open: true }]);
     await db.close();
   }, 60_000);
+
+  it('0010 keeps companies, plans, invoices and switches as they were', async () => {
+    const db = new PGlite();
+    await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
+    for (const f of files.filter((f) => f < '0010')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    await db.exec(`
+      insert into tenants (name, slug, country, timezone, plan, plan_status) values ('A', 'a', 'PK', 'UTC', 'growth', 'past_due'), ('B', 'b', 'US', 'UTC', 'starter', 'suspended');
+      insert into subscription_periods (tenant_id, plan, currency, price, started_on) select id, 'growth', 'PKR', 1234500, '2026-01-01' from tenants where slug = 'a';
+      insert into invoices (tenant_id, number, period_start, period_end, currency, lines, total) select id, 'X-1', '2026-01-01', '2026-02-01', 'PKR', '[]', 1234500 from tenants where slug = 'a';
+      update platform_switches set paused = true, reason = 'Kept' where name = 'ai';`);
+    const all = async () => JSON.stringify(await Promise.all(['select name, plan, plan_status, active_since from tenants order by name', 'select * from subscription_periods', 'select * from invoices', 'select * from platform_switches order by name'].map(async (q) => (await db.query(q)).rows)));
+    const before = await all();
+    for (const f of files.filter((f) => f >= '0010')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    expect(await all()).toBe(before);
+    expect((await db.query("select limits from tenants where slug = 'a'")).rows).toEqual([{ limits: {} }]);
+  }, 30_000);
 });

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import WeeksChart from '@/components/overview/WeeksChart';
 import { ButtonLink, Card, Empty, PageHeader, UsageBar } from '@/components/ui';
-import { PLANS } from '@/lib/plans';
+import { limitsFor } from '@/lib/plans';
 import { can } from '@/lib/roles';
 import { tenantDb } from '@/lib/server/db';
 import { needsTwoStep, requirePageSession } from '@/lib/server/session';
@@ -42,7 +42,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   ]);
   const canEdit = can(s.role, 'prospects.write');
   const manage = can(s.role, 'settings.manage');
-  const plan = PLANS[s.tenant.plan];
+  const plan = limitsFor(s.tenant);
   const count = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
   const todo = [
