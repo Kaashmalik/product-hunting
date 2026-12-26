@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import PrintButton from '@/components/proposals/PrintButton';
 import { ProposalDocument } from '@/components/proposals/ProposalDocument';
 import { isExpired } from '@/lib/proposal';
+import { isSuppressed } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { requirePageSession } from '@/lib/server/session';
 import type { ProposalRow } from '@/lib/types';
@@ -17,6 +18,15 @@ export default async function PrintPage({ params }: { params: Promise<{ id: stri
   const id = uuid((await params).id);
   const row = id ? await tenantDb(s.tenantId).one<ProposalRow>('proposals', { id: `eq.${id}`, select: '*,prospects(name)' }) : null;
   if (!row) notFound();
+  if (await isSuppressed(s, row.prospect_id))
+    return (
+      <div className="mx-auto max-w-3xl space-y-3 px-4 py-6 sm:px-6">
+        <p className="rounded-lg bg-attention-soft px-3 py-2 text-sm text-attention">They asked not to be contacted, so this proposal cannot be printed or sent.</p>
+        <Link href={`/app/proposals/${row.id}`} className="text-sm text-fg-muted hover:text-fg">
+          Back to the proposal
+        </Link>
+      </div>
+    );
   const approved = row.state === 'approved';
   const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: s.tenant.timezone });
   const today = localDay.format(new Date());

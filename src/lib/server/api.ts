@@ -44,6 +44,8 @@ export const planBlock = (s: Session): string | null =>
 
 /** They asked not to be contacted, themselves or through another record with the same phone, email or website. */
 export const isSuppressed = (s: Session, prospectId: string) => tenantDb(s.tenantId).rpc<boolean>('is_suppressed', { p_prospect: prospectId });
+/** The same question for many: those of `ids` on the do-not-contact list, or all of them without `ids`. */
+export const suppressedIds = async (s: Session, ids?: string[]) => new Set(await tenantDb(s.tenantId).rpc<string[]>('suppressed_ids', ids ? { p_ids: ids } : {}));
 export const SUPPRESSED = 'They asked not to be contacted, so nothing new can be made for them.';
 
 /** Staff and cron routes: `Authorization: Bearer <secret>`, compared in constant time. */

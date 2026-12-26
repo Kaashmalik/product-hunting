@@ -82,10 +82,10 @@ export default function Prospects({ start, canEdit, canDelete }: { start: Partia
   async function run(path: string, method: 'POST' | 'PATCH' | 'DELETE', json: unknown, done?: string) {
     setError(null);
     try {
-      await api(path, { method, json });
+      const { skipped } = await api<{ skipped?: number }>(path, { method, json });
       load();
       loadLists();
-      if (done) setToast(done);
+      if (done) setToast(skipped ? `${done} Except ${skipped} who asked not to be contacted.` : done);
       return true;
     } catch (e) {
       setError((e as Error).message);
