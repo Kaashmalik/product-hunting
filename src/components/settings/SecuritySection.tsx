@@ -2,23 +2,26 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import RecoveryCodes from '@/components/settings/RecoveryCodes';
 import { api, Button, Card, ErrorText, Field, Input } from '@/components/ui';
 
 /** Two-step sign-in with an authenticator app (TOTP). */
-export default function SecuritySection({ enabled }: { enabled: boolean }) {
+export default function SecuritySection({ enabled, codesLeft }: { enabled: boolean; codesLeft: number }) {
   const router = useRouter();
   const [setup, setSetup] = useState<{ secret: string; url: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [codes, setCodes] = useState<string[] | null>(null);
 
-  async function run(body: Record<string, unknown>, after?: (data: { secret: string; url: string }) => void) {
+  async function run(body: Record<string, unknown>, after?: (data: { secret: string; url: string }) => void): Promise<void> {
     setBusy(true);
     setError(null);
     try {
-      const data = await api<{ secret: string; url: string }>('/api/app/security/totp', { method: 'POST', json: body });
+      const data = await api<{ secret: string; url: string; codes?: string[] }>('/api/app/security/totp', { method: 'POST', json: body });
       if (after) after(data);
       else {
         setSetup(null);
+        if (data.codes) setCodes(data.codes);
         router.refresh();
       }
     } catch (e) {
@@ -30,25 +33,36 @@ export default function SecuritySection({ enabled }: { enabled: boolean }) {
 
   return (
     <Card title="Two-step sign-in">
-      {enabled ? (
+      {codes ? (
+        <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
+      ) : enabled ? (
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
-            run({ action: 'disable', code: f.get('code'), password: f.get('password') });
+            const pressed = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+            run({ action: pressed?.value === 'disable' ? 'disable' : 'codes', code: f.get('code'), password: f.get('password') });
           }}
         >
           <p className="text-sm text-fg-muted">On. You enter a code from your authenticator app each time you sign in.</p>
+          <p className={`text-sm ${codesLeft < 4 ? 'text-attention' : 'text-fg-muted'}`}>
+            {codesLeft} recovery {codesLeft === 1 ? 'code' : 'codes'} left, for when you lose your phone.{codesLeft < 4 && ' Make new ones now.'}
+          </p>
           <Field label="Your password">
             <Input name="password" type="password" autoComplete="current-password" required />
           </Field>
-          <Field label="Current code, to turn it off">
+          <Field label="Code from the app">
             <Input name="code" inputMode="numeric" autoComplete="one-time-code" required />
           </Field>
-          <Button tone="danger" type="submit" disabled={busy}>
-            Turn off two-step sign-in
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" name="action" value="codes" disabled={busy}>
+              Make new recovery codes
+            </Button>
+            <Button tone="danger" type="submit" name="action" value="disable" disabled={busy}>
+              Turn off two-step sign-in
+            </Button>
+          </div>
         </form>
       ) : setup ? (
         <form

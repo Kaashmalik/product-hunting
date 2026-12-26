@@ -31,6 +31,7 @@ const fd = (e: { currentTarget: HTMLFormElement }) => Object.fromEntries(new For
 
 export function LoginForm() {
   const { error, busy, submit } = useSubmit();
+  const [recovery, setRecovery] = useState(false);
   const [step, setStep] = useState<'password' | 'totp'>('password');
   if (step === 'totp') {
     return (
@@ -41,13 +42,16 @@ export function LoginForm() {
           submit('/api/auth/totp', fd(e));
         }}
       >
-        <p className="text-sm text-fg-muted">Enter the 6-digit code from your authenticator app.</p>
-        <Field label="Code">
-          <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required autoFocus />
+        <p className="text-sm text-fg-muted">{recovery ? 'Enter one of the recovery codes you saved. Each works once.' : 'Enter the 6-digit code from your authenticator app.'}</p>
+        <Field key={recovery ? 'recovery' : 'app'} label={recovery ? 'Recovery code' : 'Code'}>
+          {recovery ? <Input name="code" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABCD-EFGH-JKLM-NPQR" minLength={16} maxLength={24} required autoFocus /> : <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required autoFocus />}
         </Field>
         <ErrorText message={error} />
         <Button tone="primary" type="submit" disabled={busy} className="w-full">
           {busy ? 'Checking…' : 'Sign in'}
+        </Button>
+        <Button tone="ghost" className="w-full" onClick={() => setRecovery(!recovery)}>
+          {recovery ? 'Use the app instead' : 'Lost your phone? Use a recovery code'}
         </Button>
       </form>
     );
@@ -70,6 +74,11 @@ export function LoginForm() {
       <Field label="Password">
         <Input name="password" type="password" autoComplete="current-password" required />
       </Field>
+      <p className="text-sm">
+        <Link href="/forgot" className="font-semibold text-brand">
+          Forgot your password?
+        </Link>
+      </p>
       <ErrorText message={error} />
       <Button tone="primary" type="submit" disabled={busy} className="w-full">
         {busy ? 'Signing in…' : 'Sign in'}
@@ -161,5 +170,87 @@ export function InviteForm({ token, email, reset }: { token: string; email: stri
         {busy ? 'Saving…' : reset ? 'Save the new password' : 'Join the team'}
       </Button>
     </form>
+  );
+}
+
+/** The answer is the same whether or not the address has an account. */
+export function ForgotForm() {
+  const [state, setState] = useState<'ask' | 'busy' | 'sent'>('ask');
+  const [error, setError] = useState<string | null>(null);
+  if (state === 'sent') {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        If that address has an account, a link is on its way. It works once, for 1 hour. Look in your spam folder too. Nothing there after a few minutes? Ask your company’s owner.
+      </p>
+    );
+  }
+  return (
+    <form
+      className="mt-4 space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const json = fd(e);
+        setState('busy');
+        setError(null);
+        try {
+          await api('/api/auth/forgot', { method: 'POST', json });
+          setState('sent');
+        } catch (x) {
+          setError((x as Error).message);
+          setState('ask');
+        }
+      }}
+    >
+      <p className="text-sm text-fg-muted">Enter the email address you sign in with. We send you a link to choose a new password.</p>
+      <Field label="Email">
+        <Input name="email" type="email" autoComplete="email" required autoFocus />
+      </Field>
+      <ErrorText message={error} />
+      <Button tone="primary" type="submit" disabled={state === 'busy'} className="w-full">
+        {state === 'busy' ? 'Sending…' : 'Send the link'}
+      </Button>
+    </form>
+  );
+}
+
+export function VerifyForm({ token }: { token: string }) {
+  const [state, setState] = useState<'ask' | 'busy' | 'done'>('ask');
+  const [error, setError] = useState<string | null>(null);
+  if (state === 'done') {
+    return (
+      <>
+        <p role="status" className="text-sm text-fg-muted">
+          Done, your address is confirmed.
+        </p>
+        <Link href="/app" className="mt-6 inline-block text-sm font-semibold text-brand">
+          Go to the app
+        </Link>
+      </>
+    );
+  }
+  async function confirm() {
+    setState('busy');
+    setError(null);
+    try {
+      await api('/api/auth/verify', { method: 'POST', json: { token } });
+      setState('done');
+    } catch (e) {
+      setError((e as Error).message);
+      setState('ask');
+    }
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-fg-muted">Press the button to confirm that this address is yours.</p>
+      <ErrorText message={error} />
+      <Button tone="primary" className="w-full" disabled={state === 'busy'} onClick={confirm}>
+        {state === 'busy' ? 'Confirming…' : 'Confirm this address'}
+      </Button>
+      {error && (
+        <Link href="/app/account" className="block text-center text-sm font-semibold text-brand">
+          Go to My account
+        </Link>
+      )}
+    </div>
   );
 }

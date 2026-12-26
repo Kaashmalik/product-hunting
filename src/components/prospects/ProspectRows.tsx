@@ -105,18 +105,18 @@ export function ProspectTable({ prospects, names, canEdit, canDelete, chosen, to
                     {host(p)}
                   </a>
                 ) : (
-                  <span className="text-xs text-fg-subtle">No website given</span>
+                  <span className="text-xs text-fg-subtle">{p.contact_hidden ? 'Do not contact' : 'No website given'}</span>
                 )}
                 <Tags tags={p.tags} />
               </td>
               <td className="px-3 py-3">
-                {place(p) || <span className="text-fg-subtle">Not known</span>}
+                {place(p) || <span className="text-fg-subtle">{p.contact_hidden ? 'Do not contact' : 'Not known'}</span>}
                 {p.industry && <span className="block text-xs text-fg-subtle">{p.industry}</span>}
               </td>
               <td className="px-3 py-3">
                 <span className="whitespace-nowrap">{p.phone_e164}</span>
                 {p.email && <span className="block max-w-44 truncate text-xs text-fg-subtle" title={p.email}>{p.email}</span>}
-                {!p.phone_e164 && !p.email && <span className="text-fg-subtle">Not known</span>}
+                {!p.phone_e164 && !p.email && <span className="text-fg-subtle">{p.contact_hidden ? 'Do not contact' : 'Not known'}</span>}
               </td>
               <td className="px-3 py-3">{(p.assigned_to && names.get(p.assigned_to)) || <span className="text-fg-subtle">Nobody</span>}</td>
               <td className="px-3 py-3 text-xs text-fg-muted">
@@ -176,7 +176,7 @@ export function ProspectCards({ prospects, names, canEdit, chosen, toggle, chang
                   {p.name}
                 </Link>
                 <p className="break-words text-xs text-fg-muted">{[p.industry, place(p)].filter(Boolean).join(', ')}</p>
-                <p className="break-all text-xs text-fg-subtle">{host(p) ?? 'No website given'}</p>
+                <p className="break-all text-xs text-fg-subtle">{host(p) ?? (p.contact_hidden ? 'Do not contact' : 'No website given')}</p>
                 <Tags tags={p.tags} />
               </div>
               <Score p={p} />

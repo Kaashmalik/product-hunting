@@ -4,7 +4,7 @@ import { InviteForm } from '@/components/auth/AuthForms';
 import { systemDb } from '@/lib/server/db';
 import { hashToken } from '@/lib/server/session';
 
-export const metadata: Metadata = { title: 'Join your team · MTK Prospect AI' };
+export const metadata: Metadata = { title: 'Join your team · MTK Prospect AI', referrer: 'no-referrer' };
 
 type InviteRow = { email: string; expires_at: string; accepted_at: string | null; member_id: string | null; tenants: { name: string } | null };
 
@@ -23,9 +23,12 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     return (
       <>
         <h1 className="mb-2 text-2xl font-bold">This link has expired</h1>
-        <p className="text-sm text-fg-muted">Ask your company’s owner to send you a new link. If you already joined, sign in instead.</p>
+        <p className="text-sm text-fg-muted">Ask your company’s owner to send you a new invitation. If you already joined, sign in. If you forgot your password, ask for a new link.</p>
         <Link href="/login" className="mt-6 inline-block text-sm font-semibold text-brand">
           Go to sign in
+        </Link>
+        <Link href="/forgot" className="ms-6 mt-6 inline-block text-sm font-semibold text-brand">
+          Forgot your password?
         </Link>
       </>
     );

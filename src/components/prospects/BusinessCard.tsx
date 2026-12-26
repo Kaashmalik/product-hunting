@@ -79,13 +79,14 @@ export function BusinessCard({ d, canEdit, act }: { d: ProspectDetails; canEdit:
     <Card
       title="Business"
       actions={
-        canEdit && (
+        canEdit && !d.suppressed && (
           <Button size="sm" onClick={() => setEditing(true)}>
             Edit
           </Button>
         )
       }
     >
+      {p.contact_hidden && <p className="mb-3 rounded-lg bg-attention-soft p-3 text-sm text-attention">They asked not to be contacted, so their phone, email, website and address are not shown.</p>}
       <dl className="space-y-2 text-sm">
         <Line label="Phone">{p.phone_e164 && <a href={`tel:${p.phone_e164}`}>{p.phone_e164}</a>}</Line>
         <Line label="Email">{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}</Line>

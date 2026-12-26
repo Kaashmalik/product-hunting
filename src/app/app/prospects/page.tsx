@@ -1,6 +1,6 @@
 import Prospects from '@/components/prospects/Prospects';
 import { ButtonLink, PageHeader } from '@/components/ui';
-import { can } from '@/lib/roles';
+import { can, canExport } from '@/lib/roles';
 import { requirePageSession } from '@/lib/server/session';
 
 const FILTERS = ['q', 'status', 'country', 'tag', 'owner', 'sort'] as const;
@@ -17,9 +17,11 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
         description="Every business your team has added."
         actions={
           <>
-            <a href="/api/app/export" download className="inline-flex h-10 items-center rounded-lg border border-line-strong bg-elevated px-4 text-sm font-medium hover:bg-muted">
-              Export CSV
-            </a>
+            {canExport(s) && (
+              <a href="/api/app/export" download className="inline-flex h-10 items-center rounded-lg border border-line-strong bg-elevated px-4 text-sm font-medium hover:bg-muted">
+                Export CSV
+              </a>
+            )}
             {canEdit && (
               <ButtonLink href="/app/prospects/import" tone="primary">
                 Add prospects
