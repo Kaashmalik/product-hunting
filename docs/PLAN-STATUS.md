@@ -27,7 +27,7 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR19 Repeating work | Built | Weekly or monthly searches, with pause. Nothing else repeats |
 | FR20 Plans and billing | Built | Bank or wallet transfer, marked paid by staff. Invoices follow the plans a company had on each day, and cannot be edited. Staff can suspend a company. No card payments, so no payment webhook |
 | FR21 Public pages | Built | Next.js, not Astro. The sample is made up and says so |
-| FR22 Staff tools | Built as commands | Health, totals, switches ([how](OPERATIONS.md)). One shared secret with a limit on wrong tries, and a typed name in the staff log: a stopgap until there are staff accounts. No staff screens, and staff cannot open a company's data |
+| FR22 Staff tools | Built | A portal at `/staff` with named accounts, required two-step sign-in and three roles ([how](OPERATIONS.md)). Companies, plans, limits, features, invoices, failed work, usage, switches, people and a log. Staff cannot open a company's data |
 
 ## Tests
 

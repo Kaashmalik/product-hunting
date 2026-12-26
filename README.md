@@ -23,7 +23,7 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | --- | --- |
 | `npm run typecheck`, `npm run lint` | types and style |
 | `npm test` | rules: phones, imports, website findings, scores, AI draft checks, proposals, invoices |
-| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, proposals, repeating searches, CRM events, concept pages and billing work. Hostile websites, killed workers, people who asked not to be contacted and guessed secrets are covered too. So are invitations, seats, new passwords, recovery codes and who may export. Uses an in-memory database and stand-in AI and map servers, so it costs nothing |
+| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, proposals, repeating searches, CRM events, concept pages and billing work. Hostile websites, killed workers, people who asked not to be contacted and guessed secrets are covered too. So are invitations, seats, new passwords, recovery codes, who may export, and every staff role. Uses an in-memory database and stand-in AI and map servers, so it costs nothing |
 
 ## Where things are
 
@@ -36,7 +36,9 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | `src/lib/server/page-reader.ts` | reads a fetched page in a thread that can be stopped |
 | `src/lib/server/jobs.ts`, `sweeps.ts` | background queue in Postgres, daily work |
 | `src/lib/proposal.ts` | proposal lines and agreed prices |
-| `src/lib/server/switches.ts` | staff switches that pause one kind of work |
+| `src/lib/server/switches.ts` | what staff paused for everyone or left out for one company |
+| `src/lib/staff.ts`, `server/staff.ts` | MTK staff: roles, sign-in, and the wrapper for every staff route |
+| `supabase/migrations/0010_staff.sql` | what staff change, checked and logged in the database |
 | `src/lib/server/deliver.ts` | MTK CRM and webhook sends |
 | `src/lib/email.ts`, `server/mail.ts` | emails to people who use the app, and the providers |
 | `src/lib/server/session.ts` | sign-in: ends after a day unused and after 14 days |
