@@ -36,6 +36,9 @@ Owners and admins make password links for their own team under Settings. With em
 - **Seats:** everyone with access and every open invitation uses one. When a plan gets smaller nobody is removed; nobody new can join until there is room, and people with an open invitation get in while seats last. A suspended or cancelled company takes nobody new.
 - **Export:** owners and admins always, viewers never, members when an owner or admin ticks "May export". Exports, and refused tries, are in the activity log.
 - **Email:** Settings shows each invitation as sent or not delivered. "Sent" means the provider took it; look for bounces with the provider. A busy provider is tried 5 times over about 15 minutes; then there is a `job email` row in `error_log`. We keep who got what kind of email and when for 90 days, never the text.
+- **Sessions:** a sign-in ends after a day without use and after 14 days in any case. Everyone sees their devices under My account and can end them; a new password ends all others.
+- **Database trouble:** while limits cannot be counted, sign-in, sign-up, links, staff routes and other limited work answer "Try again in a minute" (503) instead of running without a limit. Look for `limits` in `error_log`. It clears by itself.
+- **Websites:** "Not found once" gets a second look 6 hours later, without using up the plan. Only then is a web address called gone. An empty website field means our records list none, not that there is none.
 - **Lost phone:** a recovery code signs the person in once. Without codes, an owner needs `clearTwoStep` above.
 - **Suspending:** stops new work, queued work and concept pages, and stops billing from that day. Nothing automatic ends it; set `active` again. Reading and exporting continue.
 - **Prices** in `src/lib/plans.ts` apply to plans that start later. A company keeps the price it started with.

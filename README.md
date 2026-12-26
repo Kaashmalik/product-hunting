@@ -39,6 +39,7 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | `src/lib/server/switches.ts` | staff switches that pause one kind of work |
 | `src/lib/server/deliver.ts` | MTK CRM and webhook sends |
 | `src/lib/email.ts`, `server/mail.ts` | emails to people who use the app, and the providers |
+| `src/lib/server/session.ts` | sign-in: ends after a day unused and after 14 days |
 | `supabase/migrations/0008_people.sql` | who gets a seat, decided in the database |
 | `supabase/migrations/` | database |
 

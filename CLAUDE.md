@@ -7,6 +7,8 @@ Read README.md first. Rules that are easy to break:
 - **Companies are kept apart in code, not by database policies.** Use `tenantDb(session.tenantId)`; never take a tenant id from a request. `systemDb` is only for sessions, invites, sign-up, `tenants`, `platform_switches`, cron, staff routes, and finding the CRM connection that signed an event. A new table needs row security and grants in its migration, and a two-company test in `scripts/check-product.mjs`, `check-workspace.mjs` or `check-safety.mjs`.
 - **Open outside addresses only through `safeFetch`.** The exceptions are the fixed OpenStreetMap server and the fixed email providers in `mail.ts`.
 - **Unknown is not a fault.** A website we could not check gets no score. Findings say what was seen.
+- **An empty website field is not proof.** Only two looks hours apart make a website `dead`; checks are finished through `finish_audit`.
+- **A limit that cannot be counted refuses.** Wrap routes outside `withMember` in `guarded`.
 - **AI may only state stored evidence.** Reserve the cost before the call; keep `draftProblem` strict.
 - **Nothing is sent to a prospect by the app.** "Asked not to be contacted" is permanent.
 - **Emails go to people who use the app, only through `queueEmail`.** Never log or store a link or token in plain text, and build links with `linkTo`, never from the request.
