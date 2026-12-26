@@ -147,6 +147,7 @@ await withApp('crm', { ...web, CRON_SECRET: 'cron-secret-for-checks', MTK_CRM_SE
     const p = (await details(A.Three)).prospect;
     assert.deepEqual([p.status, p.phone_e164, p.email], ['rejected', null, null]);
     expectStatus(await a('POST', '/api/app/reviews', { prospectId: A.Three, decision: 'accept', reason: 'good_fit' }), 409);
+    assert.equal((await details(A.Three)).reviews[0].note, 'Reported by the CRM.'); // CRM_SAID_NO, which the page names the CRM by
     assert.equal(await waiting(), 0, 'not told back to the CRM that said so');
     assert.equal((await details(ids.Beta.Three, b)).suppressed, false, 'another company decides for itself');
   });

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { OUTCOME_LABELS, when } from '@/components/prospects/labels';
 import { Button, Card, Field, Input, Select } from '@/components/ui';
+import { CRM_SAID_NO } from '@/lib/crm-events';
 import { CRM_STAGES } from '@/lib/crm-events';
 import { OUTCOMES, REVIEW_REASONS, type ProspectDetails } from '@/lib/types';
 
@@ -111,7 +112,7 @@ export function DecisionCard({ d, canEdit, act, onDecided }: { d: ProspectDetail
           <ul className="space-y-2 border-t border-line pt-3 text-xs text-fg-muted">
             {d.reviews.map((r) => (
               <li key={r.id}>
-                <strong>{r.decision === 'accept' ? 'Accepted' : 'Rejected'}</strong> by {r.members?.name ?? 'a former member'} on {when(r.created_at)}: {reasons[r.decision][r.reason] ?? r.reason}
+                <strong>{r.decision === 'accept' ? 'Accepted' : 'Rejected'}</strong> by {r.members?.name ?? (r.note === CRM_SAID_NO ? 'your CRM' : 'a former member')} on {when(r.created_at)}: {reasons[r.decision][r.reason] ?? r.reason}
                 {r.note && `. “${r.note}”`}
               </li>
             ))}
