@@ -17,6 +17,7 @@ import { decryptText } from '@/lib/server/secretbox';
  * that queued it and again every minute from /api/cron/minute, which picks up anything left.
  */
 type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery' | 'search'; target_id: string; attempts: number };
+/** Also written in claim_jobs (migration 0005), which ends work whose worker was killed before it could count. */
 const MAX_ATTEMPTS = 5;
 class Retry extends Error {}
 
@@ -75,13 +76,15 @@ const GIVE_UP = {
 } as const;
 
 async function runOne(job: Job): Promise<void> {
+  // Only while this try still owns the job: one that was handed out again belongs to the newer worker.
+  const mine = { id: `eq.${job.id}`, status: 'eq.running', attempts: `eq.${job.attempts}` };
   try {
     await RUN[job.kind](job);
-    await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: 'done' });
+    await systemDb.update('jobs', mine, { status: 'done' });
   } catch (error) {
     const final = job.attempts >= MAX_ATTEMPTS;
-    await systemDb.update('jobs', { id: `eq.${job.id}` }, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
-    if (final) {
+    const kept = await systemDb.update('jobs', mine, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
+    if (final && kept.length) {
       const [table, patch] = GIVE_UP[job.kind];
       await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { ...patch, ...(job.kind === 'delivery' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
     }
