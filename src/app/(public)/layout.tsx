@@ -11,7 +11,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5">
-        <Link href="/" aria-label="MTK Prospect AI home" className="me-auto">
+        <Link href="/" className="me-auto">
           <Logo />
         </Link>
         <nav aria-label="Main" className="order-last flex w-full gap-6 text-sm sm:order-none sm:w-auto">

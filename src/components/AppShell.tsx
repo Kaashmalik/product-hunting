@@ -173,7 +173,6 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
       type="button"
       onClick={() => window.dispatchEvent(new Event(PALETTE_EVENT))}
       className="flex h-9 w-full items-center gap-2 rounded-xl border border-line bg-bg px-3 text-sm text-fg-subtle transition hover:border-brand/50 hover:text-fg"
-      aria-label="Search and jump (Ctrl K)"
     >
       <Icon name="search" />
       <span className="flex-1 text-start">Search or jump to</span>
@@ -188,7 +187,7 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
       </a>
       <aside className={`no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line bg-elevated lg:flex ${compact ? 'w-16' : 'w-60'}`} aria-label="Navigation">
         <div className={`flex h-16 items-center ${compact ? 'justify-center' : 'px-4'}`}>
-          <Link href="/app" aria-label="Overview">
+          <Link href="/app">
             <Logo compact={compact} />
           </Link>
         </div>
@@ -210,7 +209,7 @@ export default function AppShell({ nav, user, actions, children }: { nav: NavIte
           <button type="button" onClick={() => setDrawer(true)} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Open menu" aria-expanded={drawer}>
             <Icon name="menu" className="size-5" />
           </button>
-          <Link href="/app" className="min-w-0 flex-1" aria-label="Overview">
+          <Link href="/app" className="min-w-0 flex-1">
             <Logo compact />
           </Link>
           <button type="button" onClick={() => window.dispatchEvent(new Event(PALETTE_EVENT))} className="grid size-10 place-items-center rounded-xl border border-line" aria-label="Search and jump">

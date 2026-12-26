@@ -8,7 +8,7 @@ export default function NotFound() {
   return (
     <main className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="max-w-md text-center">
-        <Link href="/" className="mb-8 inline-block" aria-label="MTK Prospect AI home">
+        <Link href="/" className="mb-8 inline-block">
           <Logo />
         </Link>
         <h1 className="text-2xl font-bold">This page does not exist</h1>

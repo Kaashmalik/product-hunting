@@ -151,10 +151,12 @@ export function Skeleton({ rows = 5 }: { rows?: number }) {
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-[#62d84e] via-[#14a89a] to-[#0b4f6c] font-display text-[15px] font-bold text-white">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-[#62d84e] via-[#14a89a] to-[#0b4f6c] font-display text-[15px] font-bold text-white" aria-hidden>
         P
       </span>
-      {!compact && (
+      {compact ? (
+        <span className="sr-only">MTK Prospect AI</span>
+      ) : (
         <span className="leading-tight">
           <span className="block font-display font-bold">MTK Prospect AI</span>
           <span className="block text-[11px] text-fg-subtle">by MTK Codex</span>
