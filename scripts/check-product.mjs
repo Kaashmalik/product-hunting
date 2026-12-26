@@ -42,7 +42,7 @@ await withApp(
     const [a, b, staff] = [client(), client(), client()];
     expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
     expectStatus(await signup(b, 'Beta', 'beta@example.com'), 200);
-    const csv = ['name,phone,email,industry,city,country', 'Acme Handyman,713-555-0142,hi@acme.example.com,Handyman,Houston,US', 'Zed Repairs,713-555-0143,,Handyman,Houston,US', 'Lahore Pharmacy,0300 1234567,,Pharmacy,Lahore,PK', '=HYPERLINK(1),713-555-0144,,Handyman,Houston,US'].join('\n');
+    const csv = ['name,phone,email,industry,city,country', 'Acme Handyman,713-555-0142,acme.checks@gmail.com,Handyman,Houston,US', 'Zed Repairs,713-555-0143,,Handyman,Houston,US', 'Lahore Pharmacy,0300 1234567,,Pharmacy,Lahore,PK', '=HYPERLINK(1),713-555-0144,,Handyman,Houston,US'].join('\n');
     expectStatus(await a('POST', IMPORT, importBody(csv, false)), 200);
     const find = async (q) => (await list(a, `?q=${q}`)).prospects[0];
     const acme = await find('acme');

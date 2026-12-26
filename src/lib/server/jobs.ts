@@ -1,3 +1,4 @@
+import { SECOND_LOOK_HOURS, withoutWebsite, type AuditOutcome } from '@/lib/audit';
 import { MARKETS } from '@/lib/markets';
 import { COUNTRY_CODES } from '@/lib/places';
 import { scoreProspect } from '@/lib/score';
@@ -20,22 +21,37 @@ import { decryptText } from '@/lib/server/secretbox';
 type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery' | 'search' | 'email'; target_id: string; attempts: number };
 /** Also written in claim_jobs (migration 0008), which ends work whose worker was killed before it could count. */
 const MAX_ATTEMPTS = 5;
+const SECOND_LOOK_MS = SECOND_LOOK_HOURS * 3_600_000;
 class Retry extends Error {}
 
 async function runAudit(job: Job): Promise<void> {
   const db = tenantDb(job.tenant_id);
-  const audit = await db.one<{ id: string; prospect_id: string; status: string }>('audits', { id: `eq.${job.target_id}`, select: 'id,prospect_id,status' });
-  if (!audit || audit.status !== 'queued') return;
-  const p = await db.one<Prospect>('prospects', { id: `eq.${audit.prospect_id}`, select: 'id,website,country,trade,phone_e164,email' });
-  if (!p) return;
+  const audit = await db.one<{ id: string; prospect_id: string; status: string; outcome: AuditOutcome | null; finished_at: string | null }>('audits', { id: `eq.${job.target_id}`, select: 'id,prospect_id,status,outcome,finished_at' });
+  // The same check comes back once more when its website was not found the first time.
+  const second = audit?.status === 'done' && audit.outcome === 'verifying';
+  if (!audit || (audit.status !== 'queued' && !second)) return;
+  const p = await db.one<Prospect & { name_key: string }>('prospects', { id: `eq.${audit.prospect_id}`, select: 'id,website,website_note,name_key,country,trade,phone_e164,email,audit_id' });
+  if (!p || (second && p.audit_id !== audit.id)) return;
+  const due = Date.parse(audit.finished_at ?? '') + SECOND_LOOK_MS;
+  if (second && Date.now() < due) return void (await db.insert('jobs', { kind: 'audit', target_id: audit.id, run_at: new Date(due).toISOString() }));
   const country = oneOf(p.country, COUNTRY_CODES);
   const r = await checkWebsite(p.website, country ? MARKETS[country].whatsapp : false);
+  if (!p.website) {
+    const namesake = await db.one<{ domain: string }>('prospects', { name_key: `eq.${p.name_key}`, domain: 'not.is.null', id: `neq.${p.id}`, select: 'domain' });
+    Object.assign(r, withoutWebsite(p, namesake?.domain ?? null));
+  } else if (second && r.outcome === 'verifying') {
+    Object.assign(r, { outcome: 'dead', note: `${new URL(p.website).hostname} does not exist. We looked twice, at least ${SECOND_LOOK_HOURS} hours apart, with and without www.` });
+  }
   const score = scoreProspect(p, r.outcome, r.findings, await db.select<Offer>('offers'));
-  const now = new Date().toISOString();
-  // Cancelled or merged away while we were looking: keep nothing.
-  const kept = await db.update('audits', { id: `eq.${audit.id}`, prospect_id: `eq.${p.id}`, status: 'eq.queued' }, { status: 'done', outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, pages: r.pages, finished_at: now });
-  if (!kept.length) return;
-  await db.update('prospects', { id: `eq.${p.id}` }, { audit_id: audit.id, audited_at: now, opportunity: score.opportunity, confidence: score.confidence, score_detail: score.detail });
+  // One step, so nothing is ever half kept. Cancelled or merged away while we were looking: nothing is.
+  await db.rpc<boolean>('finish_audit', {
+    p_audit: audit.id,
+    p_prospect: p.id,
+    p_was: second ? 'verifying' : 'queued',
+    p_result: { outcome: r.outcome, final_url: r.finalUrl, note: r.note, findings: r.findings, pages: r.pages, looks: r.looks },
+    p_score: score,
+    p_look_again: r.outcome === 'verifying' ? new Date(Date.now() + SECOND_LOOK_MS).toISOString() : null,
+  });
 }
 
 type DeliveryRow = { id: string; prospect_id: string; status: string; prospects: { status: string } | null; payload: Record<string, unknown>; connections: { kind: ConnectionKind; url: string; secret_enc: string } | null };
@@ -100,7 +116,8 @@ async function runOne(job: Job): Promise<void> {
     const kept = await systemDb.update('jobs', mine, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
     if (final && kept.length) {
       const [table, patch] = GIVE_UP[job.kind];
-      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { ...patch, ...(job.kind === 'delivery' || job.kind === 'email' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
+      // A second look that failed leaves the first answer as it was.
+      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}`, ...(job.kind === 'audit' ? { status: 'eq.queued' } : {}) }, { ...patch, ...(job.kind === 'delivery' || job.kind === 'email' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
     }
     if (final || !(error instanceof Retry)) await logError(`job ${job.kind}`, error, job.tenant_id);
   }

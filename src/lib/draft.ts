@@ -84,6 +84,21 @@ export function draftProblem(value: unknown, evidence: Evidence[], offerIds: str
   const invented = numbers(all).find((n) => !allowed.has(n));
   if (invented) return `The draft mentions "${invented}", which is not in the evidence.`;
   if (/\[[^\]]{2,40}\]|\{\{/.test(all)) return 'The draft still has a blank to fill in.';
+  return overclaims(d, new Set(texts.keys()));
+}
+
+const SITE = '(web ?site|web ?page|web address|site|web presence|online presence)';
+const NO_SITE = new RegExp(`\\b(no|without an?|without any|lacks? an?|lacking an?|missing an?|((do|does|did)( not|n.?t)|cannot|can.?t) (yet |currently |even )?(have|own|has) (an?|any|your own|their own)) (\\w+ )?${SITE}\\b`, 'i');
+const UNFOUND = new RegExp(`(could|can|did)( not|n.?t) (find|see|locate) (an?|any|your|their) (\\w+ )?${SITE}\\b`, 'i');
+const GONE = new RegExp(`\\b${SITE}('s)? (\\w+ )?(is |has |seems |appears )?(to be )?(down|offline|gone|dead|disappeared|unreachable|no longer|does(n.?t| not) (exist|work|open|load))\\b`, 'i');
+
+/** A claim about whether there is a website that goes further than what we know. */
+function overclaims(d: Draft, ids: Set<string>): string | null {
+  const said = [d.subject, d.proposal.title, d.proposal.next_step, ...d.message.map((p) => p.text), ...d.proposal.items.map((i) => i.text)].join('\n');
+  // An empty field in our records is not proof, so this is never said to them, whatever the evidence.
+  if (NO_SITE.test(said)) return 'The draft tells them they have no website, which we cannot know.';
+  if ((UNFOUND.test(`${said}\n${d.summary}`) || NO_SITE.test(d.summary)) && !ids.has('no-website')) return 'The draft says there is no website, but the evidence does not.';
+  if (GONE.test(`${said}\n${d.summary}`) && !ids.has('site-down')) return 'The draft says their website is gone, but the evidence does not.';
   return null;
 }
 

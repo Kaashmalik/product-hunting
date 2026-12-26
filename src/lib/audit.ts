@@ -12,7 +12,21 @@ export type Finding = {
   weight: 1 | 2 | 3;
   detail: string;
 };
-export type AuditOutcome = 'checked' | 'no_website' | 'dead' | 'insecure' | 'bad_certificate' | 'not_allowed' | 'unknown';
+/**
+ * What a check established.
+ *   checked, insecure, bad_certificate   there is a website
+ *   dead                                 its address does not exist: seen twice, hours apart
+ *   verifying                            its address was not found once; a second look is planned
+ *   no_website                           our records list none. That is not proof that there is none
+ *   lookup_failed, provider_unavailable  we could not reach it, or the name service did not answer
+ *   not_allowed, unknown                 it does not want to be read, or what we have settles nothing
+ * Only a website we saw, 'dead' and 'no_website' get a score.
+ */
+export type AuditOutcome = 'checked' | 'insecure' | 'bad_certificate' | 'dead' | 'verifying' | 'no_website' | 'lookup_failed' | 'provider_unavailable' | 'not_allowed' | 'unknown';
+/** One attempt to open a website: what was tried, when, and what came back. */
+export type Look = { at: string; host: string; result: string };
+/** How long after a missing address the second look comes. */
+export const SECOND_LOOK_HOURS = 6;
 
 export type PageInput = { url: string; html: string; headers: Record<string, string>; ms: number; whatsappMarket: boolean; now?: Date; others?: { url: string; html: string }[] };
 /** Bump when a rule changes what a finding means. */
@@ -235,6 +249,18 @@ export function otherPages(html: string, home: string): string[] {
     if (rank !== null && !found.has(url.href)) found.set(url.href, rank);
   }
   return [...found].sort((a, b) => a[1] - b[1]).slice(0, 2).map(([url]) => url);
+}
+
+/** Mailboxes people get from a provider. Any other domain in an email address is probably the business's own. */
+const MAIL_PROVIDERS = /^((gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|mac|proton|protonmail|pm|gmx|zoho|mail|fastmail|hey|yandex)(\.[a-z]{2,3}){1,2}|(comcast|verizon|sbcglobal|bellsouth|cox|charter|earthlink|optonline|btinternet|btconnect|virginmedia|talktalk|ptcl)\.(net|com|net\.pk)|att\.net|sky\.com|ntlworld\.com)$/;
+
+/** What an empty website field means for one business. Anything that hints at a website makes it an open question. */
+export function withoutWebsite(p: { email: string | null; website_note: string | null }, namesakeSite: string | null): { outcome: 'no_website' | 'unknown'; note: string } {
+  if (p.website_note) return { outcome: 'unknown', note: `The list gave "${p.website_note}" as their website, which is not a web address. Correct it, then check again.` };
+  const domain = p.email?.split('@')[1]?.toLowerCase();
+  if (domain && !MAIL_PROVIDERS.test(domain)) return { outcome: 'unknown', note: `Our records list no website, but their email uses ${domain}, so they may have one there. Look, and add it if it is theirs.` };
+  if (namesakeSite) return { outcome: 'unknown', note: `Our records list no website, but another business with the same name uses ${namesakeSite}. Check whether they are the same.` };
+  return { outcome: 'no_website', note: 'Our records list no website for them. Nobody has searched for one yet.' };
 }
 
 /** Social profiles and directories are not a business's own website. */

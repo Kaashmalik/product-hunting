@@ -1,6 +1,6 @@
 'use client';
 
-import { AUDIT_LABELS, when } from '@/components/prospects/labels';
+import { AUDIT_LABELS, LOOK_LABELS, when } from '@/components/prospects/labels';
 import { ScoreBar } from '@/components/prospects/ScoreBar';
 import { Button, Card, Chip } from '@/components/ui';
 import { isStale, type Finding } from '@/lib/audit';
@@ -82,6 +82,18 @@ export function WebsiteCard({ d, canEdit, onCheck }: { d: ProspectDetails; canEd
           <p className="text-sm">
             <strong>{a.outcome ? AUDIT_LABELS[a.outcome] : 'The check did not finish'}</strong> on {when(checkedAt)}. {a.note}
           </p>
+          {a.looks.length > 0 && !['checked', 'insecure'].includes(a.outcome ?? '') && (
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer font-medium">What we tried</summary>
+              <ul className="mt-1 space-y-1 text-fg-muted">
+                {a.looks.map((l, i) => (
+                  <li key={i} className="break-words">
+                    {new Date(l.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}: {l.host}, {LOOK_LABELS[l.result] ?? `answered with ${l.result}`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {!counts && a.status === 'done' && <p className="mt-2 rounded-lg bg-ai-soft px-3 py-2 text-sm text-ai">This check is about an earlier web address, so it does not count towards the score. Check again.</p>}
           {isStale(checkedAt) && <p className="mt-2 rounded-lg bg-ai-soft px-3 py-2 text-sm text-ai">This is over 90 days old. Check again before you rely on it.</p>}
           {main.length > 0 && <div className="mt-3">{list(main)}</div>}

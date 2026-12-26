@@ -121,7 +121,9 @@ export function PUT(req: Request) {
     const industry = given.industry || null;
     const next = { name, ...site, phone_e164, email, industry, trade: tradeOf(industry ?? name), address: given.address || null, city: given.city || null, region: given.region || null, country, name_key: matchKey(name), city_key: matchKey(given.city) };
     const newSite = old.website !== next.website;
-    await db.update('prospects', { id: `eq.${id}` }, { ...next, ...(newSite ? { audit_id: null, audited_at: null, opportunity: null, confidence: null, score_detail: null } : {}), updated_at: new Date().toISOString() });
+    // Once there is a readable address, what the list said instead no longer matters.
+    const website_note = next.website ? null : old.website_note;
+    await db.update('prospects', { id: `eq.${id}` }, { ...next, website_note, ...(newSite ? { audit_id: null, audited_at: null, opportunity: null, confidence: null, score_detail: null } : {}), updated_at: new Date().toISOString() });
     if (!newSite) await scoreAgain(s.tenantId, id);
     const changed = Object.keys(next).filter((k) => !k.endsWith('_key') && k !== 'trade' && k !== 'domain' && (old as Record<string, unknown>)[k] !== (next as Record<string, unknown>)[k]);
     await audit(s.tenantId, s.memberId, 'prospect.edited', id, { changed: changed.join(', ') });

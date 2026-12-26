@@ -9,7 +9,7 @@ import type { AuditOutcome, Finding } from '@/lib/audit';
 import { MARKETS } from '@/lib/markets';
 import { COUNTRY_CODES, type Country } from '@/lib/places';
 
-export const SCORE_VERSION = 1;
+export const SCORE_VERSION = 2;
 export const HIGH_SCORE = 70;
 export const WEIGHTS = { need: 60, fit: 20, reach: 20 } as const;
 
@@ -18,6 +18,14 @@ export type Score = { opportunity: number | null; confidence: number; detail: Sc
 
 type Subject = { country: string | null; trade: string | null; phone_e164: string | null; email: string | null };
 type OfferScope = { trades: string[]; countries: string[] };
+
+const UNSETTLED = {
+  not_allowed: 'The website: its robots.txt asks automated tools to stay out',
+  verifying: 'The website: its address was not found once, and a second look is planned',
+  lookup_failed: 'The website: it could not be reached',
+  provider_unavailable: 'The website: the name service did not answer',
+  unknown: 'The website: there is not enough evidence about it',
+} as const;
 
 const POINTS = { 1: 5, 2: 12, 3: 25 } as const;
 
@@ -36,12 +44,12 @@ export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings:
   if (outcome === 'no_website') {
     need = market.noWebsiteNeed;
     confidence = 50;
-    reasons.push('We know of no website of their own.');
+    reasons.push('Our records list no website of their own.');
     unknowns.push('Whether they have a website we missed');
   } else if (outcome === 'dead') {
     need = 95;
     confidence = 85;
-    reasons.push('Their web address no longer exists.');
+    reasons.push('Their web address does not exist: we looked twice, hours apart.');
   } else if (outcome === 'bad_certificate') {
     need = 85;
     confidence = 85;
@@ -54,7 +62,7 @@ export function scoreProspect(subject: Subject, outcome: AuditOutcome, findings:
     reasons.push(...problems.slice(0, 4).map((f) => f.detail));
     if (!problems.length) reasons.push('The quick check found nothing wrong with their website.');
   } else {
-    unknowns.push(outcome === 'not_allowed' ? 'The website: its robots.txt asks automated tools to stay out' : 'The website: it could not be checked');
+    unknowns.push(UNSETTLED[outcome]);
   }
 
   const fits = offers.some((o) => offerFits(o, subject));

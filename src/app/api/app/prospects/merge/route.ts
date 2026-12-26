@@ -29,9 +29,12 @@ export function POST(req: Request) {
     const [keep, drop] = [uuid(body.keep), uuid(body.drop)];
     if (!keep || !drop || keep === drop) return fail('Choose two different prospects.');
     const db = tenantDb(s.tenantId);
-    const found = await db.one<Prospect>('prospects', { id: `eq.${drop}`, select: SHOWN });
+    const found = await db.one<Prospect>('prospects', { id: `eq.${drop}`, select: `${SHOWN},website_note` });
+    const unread = found?.website_note;
     const [gone] = found ? await hideContacts(s, [found]) : [];
     if (!gone || !(await db.rpc<boolean>('merge_prospects', { p_keep: keep, p_drop: drop }))) return fail('One of those prospects was not found.', 404);
+    // An unreadable website on the record that went still means there may be one.
+    if (unread) await db.update('prospects', { id: `eq.${keep}`, website: 'is.null', website_note: 'is.null' }, { website_note: unread });
     await scoreAgain(s.tenantId, keep);
     // What was folded in stays readable in the activity log.
     await audit(s.tenantId, s.memberId, 'prospect.merged', keep, { name: gone.name, website: gone.website, phone: gone.phone_e164, city: gone.city });

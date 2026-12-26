@@ -111,6 +111,8 @@ export type ParsedRow = {
   name_key: string;
   city_key: string;
   domain: string | null;
+  /** What the website column said when it was not a web address. */
+  website_note: string | null;
 };
 export type RowNote = { line: number; message: string };
 export type ParsedFile = { headers: string[]; mapping: Mapping; rows: ParsedRow[]; skipped: RowNote[]; warnings: RowNote[]; error?: string };
@@ -147,13 +149,14 @@ export function parseProspects(csv: string, country: Country, chosen?: unknown):
     const phone = rawPhone ? normalisePhone(rawPhone, rowCountry ?? country) : null;
     const rawSite = get('website', 400);
     const site = websiteOf(rawSite);
+    const saysNone = /^([-–—.?]+|n\/?a|n\.a\.|none|no|nil|null|no (web ?)?site)$/i.test(rawSite);
     const rawEmail = get('email', 254);
     const email = rawEmail ? cleanEmail(rawEmail) : null;
     const city = get('city', 120);
     if (!phone && !site.website && !email && !city) return skipped.push({ line, message: 'needs a website, phone, email or city as well as a name' });
 
     if (rawPhone && !phone) warnings.push({ line, message: `phone "${rawPhone}" was left out: not a full number` });
-    if (rawSite && !site.website) warnings.push({ line, message: `website "${rawSite.slice(0, 60)}" was left out: not a web address` });
+    if (rawSite && !site.website && !saysNone) warnings.push({ line, message: `website "${rawSite.slice(0, 60)}" was left out: not a web address` });
     if (rawEmail && !email) warnings.push({ line, message: `email "${rawEmail.slice(0, 60)}" was left out: not an email address` });
 
     rows.push({
@@ -170,6 +173,7 @@ export function parseProspects(csv: string, country: Country, chosen?: unknown):
       country: rowCountry ?? rawCountry,
       name_key,
       city_key: matchKey(city),
+      website_note: rawSite && !site.website && !saysNone ? rawSite.slice(0, 120) : null,
     });
   });
   return { headers, mapping, rows, skipped, warnings, ...(rows.length ? {} : { error: 'No row in this file can be added.' }) };

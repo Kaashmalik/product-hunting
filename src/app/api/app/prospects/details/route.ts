@@ -15,7 +15,7 @@ export function GET(req: Request) {
     const mine = { prospect_id: `eq.${id}`, order: 'created_at.desc' };
     const [prospect, audits, reviews, deliveries, connections, drafts, concepts, notes, tasks, proposals, people, suppressed, tagNames] = await Promise.all([
       db.one<Prospect>('prospects', { id: `eq.${id}`, select: '*,imports(source_name,source_kind,rights_until)' }),
-      db.select<Audit>('audits', { ...mine, limit: 5, status: 'neq.cancelled', select: 'id,status,outcome,final_url,note,findings,pages,created_at,finished_at' }),
+      db.select<Audit>('audits', { ...mine, limit: 5, status: 'neq.cancelled', select: 'id,status,outcome,final_url,note,findings,pages,looks,created_at,finished_at' }),
       db.select<Review>('reviews', { ...mine, limit: 20, select: 'id,decision,reason,note,opportunity,country,created_at,prospect_id,members(name)' }),
       db.select<Delivery>('deliveries', { ...mine, select: 'id,connection_id,status,message,created_at,sent_at' }),
       db.select<Pick<Connection, 'id' | 'kind' | 'name'>>('connections', { select: 'id,kind,name', order: 'created_at.asc' }),
@@ -33,7 +33,7 @@ export function GET(req: Request) {
     const details: ProspectDetails = {
       prospect: suppressed ? (await hideContacts(s, [prospect]))[0] : prospect,
       // Old checks and drafts name the website and phone too.
-      audit: audit && suppressed ? { ...audit, final_url: null, findings: [], pages: [] } : audit,
+      audit: audit && suppressed ? { ...audit, final_url: null, note: null, findings: [], pages: [], looks: [] } : audit,
       checking: audits.some((a) => a.status === 'queued'),
       reviews,
       deliveries,

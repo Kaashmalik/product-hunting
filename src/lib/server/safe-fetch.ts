@@ -8,9 +8,10 @@ import { isIP } from 'node:net';
  * ports 80 and 443, DNS checked and pinned to the connection on every hop, size and time limits.
  * Adapted from MTK Codex safe-fetch.ts; adds plain http, status codes, POST and typed failures.
  */
-export type FetchProblem = 'address' | 'private' | 'dns_missing' | 'dns' | 'certificate' | 'timeout' | 'too_big' | 'redirects' | 'network';
+/** dns_missing: the name does not exist. no_address: it exists, without an IPv4 address. dns: the name service gave no answer. */
+export type FetchProblem = 'address' | 'private' | 'dns_missing' | 'no_address' | 'dns' | 'certificate' | 'timeout' | 'too_big' | 'redirects' | 'network';
 export class SafeFetchError extends Error {
-  constructor(readonly problem: FetchProblem, message: string) {
+  constructor(readonly problem: FetchProblem, message: string, /** The host it happened at, which after a redirect is not the one asked for. */ readonly host: string | null = null) {
     super(message);
   }
 }
@@ -60,7 +61,7 @@ export const safeFetch: SafeFetch = async (raw, options = {}) => {
     ])
       .catch((error: NodeJS.ErrnoException) => {
         if (error instanceof SafeFetchError) throw error;
-        throw new SafeFetchError(error.code === 'ENOTFOUND' ? 'dns_missing' : 'dns', 'The web address could not be looked up.');
+        throw new SafeFetchError(error.code === 'ENOTFOUND' ? 'dns_missing' : error.code === 'ENODATA' ? 'no_address' : 'dns', 'The web address could not be looked up.', url.hostname);
       })
       .finally(() => clearTimeout(timer));
     if (!addresses.length || addresses.some((ip) => !publicIPv4(ip))) throw new SafeFetchError('private', 'The web address is not public.');
