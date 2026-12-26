@@ -8,10 +8,12 @@ import { idleSince } from '@/lib/server/session';
 /** Daily work across companies (cron has no session); writes go through tenantDb. Adapted from MTK Tijarat. */
 const DAY = 86_400_000;
 
-/** Last month's invoice for each company that had a paid plan in it, whatever its plan is now. Once per company and month. */
+/** Pakistani sales tax in basis points; 0 until an accountant says otherwise. */
+export const salesTax = () => Number.parseInt(process.env.SALES_TAX_BPS ?? '0', 10) || 0;
+
+/** For companies that pay after the month: last month's invoice for each that had a paid plan in it, whatever its plan is now. Once per company and month. */
 export async function monthlyInvoices(now = Date.now()): Promise<number> {
   const period = previousMonth(now);
-  const taxBps = Number.parseInt(process.env.SALES_TAX_BPS ?? '0', 10) || 0;
   let created = 0;
   const byCompany = new Map<string, (PlanPeriod & { currency: Currency })[]>();
   for (const p of await systemDb.selectAll<PlanPeriod & { tenant_id: string; currency: Currency }>('subscription_periods', { started_on: `lt.${period.end}`, or: `(ended_on.is.null,ended_on.gt.${period.start})` })) byCompany.set(p.tenant_id, [...(byCompany.get(p.tenant_id) ?? []), p]);
@@ -19,12 +21,12 @@ export async function monthlyInvoices(now = Date.now()): Promise<number> {
     try {
       // A company keeps its first currency (see the staff route), so one month never mixes two.
       const { currency } = periods[0];
-      const invoice = buildInvoice(periods, period, currency === 'PKR' ? taxBps : 0);
+      const invoice = buildInvoice(periods, period, currency === 'PKR' ? salesTax() : 0);
       if (!invoice) continue;
       const rows = await tenantDb(id).insert(
         'invoices',
         { number: `MP-${period.start.slice(0, 7)}-${id.slice(0, 8).toUpperCase()}`, period_start: period.start, period_end: period.end, currency, ...invoice },
-        { onConflict: 'tenant_id,period_start', ignoreDuplicates: true },
+        { onConflict: 'tenant_id,arrears_month', ignoreDuplicates: true },
       );
       if (!rows.length) continue;
       created += 1;
@@ -36,11 +38,26 @@ export async function monthlyInvoices(now = Date.now()): Promise<number> {
   return created;
 }
 
-/** An unpaid invoice past its due date makes a company past due; paying everything makes it active again. A suspension is not touched. */
+/** For companies that pay before the term: next invoices, ended terms and expired offers. Each in one locked step, so running twice changes nothing. */
+export async function subscriptions(): Promise<number> {
+  let created = 0;
+  for (const { tenant_id: id } of await systemDb.selectAll<{ tenant_id: string }>('subscriptions', { moved: 'eq.true', select: 'tenant_id', order: 'tenant_id.asc' })) {
+    try {
+      if (!(await tenantDb(id).rpc<boolean>('renew_subscription', { p_tax: salesTax() }))) continue;
+      created += 1;
+      await audit(id, 'system', 'invoice.created');
+    } catch (error) {
+      await logError('subscription', error, id);
+    }
+  }
+  return created;
+}
+
+/** For companies that pay after the month: an unpaid invoice past its due date makes a company past due; paying everything makes it active again. A suspension is not touched. */
 export async function planStatuses(now = Date.now()): Promise<number> {
   const [tenants, open] = await Promise.all([
     systemDb.selectAll<Tenant>('tenants', { plan_status: 'in.(active,past_due)' }),
-    systemDb.selectAll<{ tenant_id: string; created_at: string }>('invoices', { status: 'eq.open', select: 'id,tenant_id,created_at' }),
+    systemDb.selectAll<{ tenant_id: string; created_at: string }>('invoices', { status: 'eq.open', kind: 'eq.arrears', select: 'id,tenant_id,created_at' }),
   ]);
   const late = new Set(open.filter((i) => isOverdue(i.created_at, now)).map((i) => i.tenant_id));
   let changed = 0;

@@ -7,19 +7,22 @@ import { passwordResetLink } from '@/lib/server/reset';
 import { staffDo, withStaff } from '@/lib/server/staff';
 import { bool, int, oneOf, uuid } from '@/lib/validate';
 
-/** One company: totals, plans it had, invoices, and what staff did. */
+/** One company: totals, plans it had, invoices, payments, and what staff did. */
 export function GET(req: Request) {
   return withStaff(req, 'companies.read', async (s) => {
     const id = uuid(new URL(req.url).searchParams.get('id'));
     const [company] = id ? await systemDb.rpc<unknown[]>('staff_companies', { p_id: id }) : [];
     if (!id || !company) return fail('Company not found.', 404);
     const db = tenantDb(id);
-    const [periods, invoices, log] = await Promise.all([
+    const [periods, invoices, terms, payments, credits, log] = await Promise.all([
       db.select('subscription_periods', { select: 'id,plan,currency,price,started_on,ended_on', order: 'started_on.desc', limit: 50 }),
-      db.select('invoices', { select: 'id,number,period_start,period_end,currency,total,status,reference,paid_at,created_at', order: 'period_start.desc', limit: 50 }),
+      db.select('invoices', { select: 'id,number,kind,period_start,period_end,due_on,lines,currency,total,status,reference,paid_at,created_at', order: 'created_at.desc', limit: 50 }),
+      db.select('terms', { select: 'id,plan,cycle,currency,price,starts_on,ends_on', order: 'starts_on.desc,created_at.desc', limit: 50 }),
+      db.select('payments', { select: 'id,invoice_id,kind,refund_of,amount,currency,method,reference,paid_on', order: 'created_at.desc', limit: 200 }),
+      db.selectAll('credits', { select: 'id,currency,amount,note,created_at' }),
       staffCan(s.role, 'log.read') ? systemDb.select('staff_log', { company: `eq.${id}`, order: 'id.desc', limit: 30 }) : null,
     ]);
-    return json({ company, periods, invoices, log, emailReady: emailReady() });
+    return json({ company, periods, invoices, terms, payments, credits, log, emailReady: emailReady() });
   });
 }
 

@@ -4,7 +4,8 @@
  */
 export const PLAN_IDS = ['pilot', 'starter', 'growth', 'agency'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
-export type PlanStatus = 'pilot' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+/** `past_due` and `cancelled` belong to companies that pay after the month. The states of a prepaid one follow from its dates (`settle_subscription`, migration 0011). */
+export type PlanStatus = 'pilot' | 'pending' | 'trial' | 'active' | 'grace' | 'expired' | 'past_due' | 'suspended' | 'cancelled';
 export type Currency = 'PKR' | 'USD';
 export type Plan = { name: string; price: Record<Currency, number>; audits: number; drafts: number; seats: number };
 
@@ -25,9 +26,29 @@ export const limitsFor = (t: { plan: PlanId; limits?: Partial<Limits> }): Limits
 /** Seats per plan, for the database functions that decide who fits (migration 0008). */
 export const SEATS = Object.fromEntries(PLAN_IDS.map((id) => [id, PLANS[id].seats]));
 
-/** A late, suspended or cancelled account keeps reading and exporting; new checks, drafts and sends wait. */
-export const planWorks = (status: PlanStatus) => status === 'pilot' || status === 'active';
+/** Any other account keeps reading and exporting; new checks, drafts and sends wait. */
+export const planWorks = (status: PlanStatus) => status === 'pilot' || status === 'trial' || status === 'active' || status === 'grace';
 export const currencyFor = (country: string): Currency => (country === 'PK' ? 'PKR' : 'USD');
+
+/** How a prepaid subscription is renewed. The numbers of days are in migration 0011 too. */
+export const CYCLES = ['month', 'year'] as const;
+export type Cycle = (typeof CYCLES)[number];
+export const PAID_PLANS = ['starter', 'growth', 'agency'] as const;
+export const GRACE_DAYS = 7;
+export const NOTICE_DAYS = 7;
+export type Subscription = { plan: PlanId; cycle: Cycle; currency: Currency; price: number; moved: boolean; trial_ends: string | null; trial_used: boolean; paid_until: string | null; ending: boolean };
+export type Term = { id: string; plan: PlanId; cycle: Cycle; currency: Currency; price: number; starts_on: string; ends_on: string };
+/** Two states that are only read from the dates, so they cannot disagree with them: an active subscription that will not renew, or whose paid time ends within a week. */
+export function shownStatus(status: PlanStatus, s: Pick<Subscription, 'moved' | 'ending' | 'paid_until'> | null, today: string): PlanStatus | 'ending' | 'expiring' {
+  if (!s?.moved || (status !== 'active' && !(status === 'trial' && s.ending))) return status;
+  if (s.ending) return 'ending';
+  return s.paid_until && Date.parse(s.paid_until) - Date.parse(today) <= NOTICE_DAYS * 86_400_000 ? 'expiring' : status;
+}
+export const PAY_METHODS = ['bank', 'wallet', 'service', 'other', 'credit'] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+export const PAY_METHOD_NAMES: Record<PayMethod, string> = { bank: 'Bank transfer', wallet: 'Mobile wallet', service: 'Payment service', other: 'Other', credit: 'Credit' };
+/** What someone typed, such as 79 or 79.50, in minor units. null when it is not an amount. */
+export const toMinor = (typed: string): number | null => (/^\d{1,8}([.]\d{1,2})?$/.test(typed.trim()) ? Math.round(Number(typed) * 100) : null);
 
 export type InvoiceLine = { label: string; amount: number };
 export type Period = { start: string; end: string }; // ISO dates, end exclusive
@@ -64,8 +85,13 @@ export function buildInvoice(periods: PlanPeriod[], period: Period, taxBps = 0):
   return { lines, total: amount + tax };
 }
 
+/** The day an invoice has to be paid: its own, or 14 days after it was made for a month that has passed. */
+export const dueOn = (i: { due_on: string | null; created_at: string }) => i.due_on ?? iso(Date.parse(i.created_at) + INVOICE_DUE_DAYS * DAY_MS);
 export const isOverdue = (createdAt: string, now: number) => Date.parse(createdAt) + INVOICE_DUE_DAYS * DAY_MS <= now;
 
 export function formatMoney(minor: number, currency: Currency): string {
-  return currency === 'PKR' ? `PKR ${Math.round(minor / 100).toLocaleString('en-US')}` : `$${(minor / 100).toFixed(2)}`;
+  const sign = minor < 0 ? '-' : '';
+  const whole = Math.abs(minor);
+  if (currency === 'USD') return `${sign}$${(whole / 100).toFixed(2)}`;
+  return `${sign}PKR ${(whole / 100).toLocaleString('en-US', { minimumFractionDigits: whole % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }

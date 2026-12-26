@@ -43,8 +43,28 @@ describe('upgrading a database that is in use', () => {
       update platform_switches set paused = true, reason = 'Kept' where name = 'ai';`);
     const all = async () => JSON.stringify(await Promise.all(['select name, plan, plan_status, active_since from tenants order by name', 'select * from subscription_periods', 'select * from invoices', 'select * from platform_switches order by name'].map(async (q) => (await db.query(q)).rows)));
     const before = await all();
-    for (const f of files.filter((f) => f >= '0010')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    for (const f of files.filter((f) => f.startsWith('0010'))) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
     expect(await all()).toBe(before);
     expect((await db.query("select limits from tenants where slug = 'a'")).rows).toEqual([{ limits: {} }]);
+  }, 30_000);
+
+  it('0011 leaves companies that pay after the month, their invoices and their payments alone', async () => {
+    const db = new PGlite();
+    await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
+    for (const f of files.filter((f) => f < '0011')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    await db.exec(`
+      insert into tenants (name, slug, country, timezone, plan, plan_status) values ('A', 'a', 'PK', 'UTC', 'growth', 'past_due'), ('B', 'b', 'US', 'UTC', 'starter', 'active'), ('C', 'c', 'US', 'UTC', 'pilot', 'pilot');
+      insert into subscription_periods (tenant_id, plan, currency, price, started_on) select id, plan, 'USD', 1234, '2026-01-01' from tenants where slug <> 'c';
+      insert into invoices (tenant_id, number, period_start, period_end, currency, lines, total, status, reference, paid_at) select id, 'X-' || slug, '2026-01-01', '2026-02-01', 'USD', '[{"label":"x","amount":1234}]', 1234, case slug when 'a' then 'open' else 'paid' end, 'Bank ' || slug, '2026-02-03' from tenants where slug <> 'c';`);
+    const all = async () => JSON.stringify(await Promise.all(['select id, name, plan, plan_status, active_since from tenants order by name', 'select * from subscription_periods order by id', 'select id, tenant_id, number, period_start, period_end, currency, lines, total, status, reference, paid_at, created_at from invoices order by number'].map(async (q) => (await db.query(q)).rows)));
+    const before = await all();
+    for (const f of files.filter((f) => f >= '0011')) await db.exec(readFileSync(`${DIR}/${f}`, 'utf8'));
+    expect(await all()).toBe(before);
+    expect((await db.query('select distinct kind, due_on, buys from invoices')).rows).toEqual([{ kind: 'arrears', due_on: null, buys: null }]);
+    expect((await db.query('select (select count(*) from subscriptions)::int s, (select count(*) from terms)::int t, (select count(*) from payments)::int p')).rows).toEqual([{ s: 0, t: 0, p: 0 }]);
+    // The nightly job has nothing to do for them, and the same month still cannot be billed twice.
+    expect((await db.query("select renew_subscription(id, 0) r from tenants where slug = 'b'")).rows).toEqual([{ r: false }]);
+    await expect(db.exec("insert into invoices (tenant_id, number, period_start, period_end, currency, lines, total) select tenant_id, 'Y', period_start, period_end, currency, lines, total from invoices")).rejects.toThrow(/invoices_arrears_once|invoices_number_key/);
+    await db.close();
   }, 30_000);
 });

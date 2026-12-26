@@ -33,6 +33,13 @@ export function oneOf<T extends string>(value: unknown, options: readonly T[]): 
   return typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
 }
 
+/** A day as YYYY-MM-DD. */
+export function date(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const t = Date.parse(value);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(value) ? value : null;
+}
+
 /** True when a mutating request comes from our own origin (CSRF guard next to SameSite cookies). */
 export function sameOrigin(origin: string | null, host: string | null): boolean {
   if (!origin || !host) return false;

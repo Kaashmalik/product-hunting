@@ -6,14 +6,14 @@
 export const ROLES = ['owner', 'admin', 'member', 'viewer'] as const;
 export type Role = (typeof ROLES)[number];
 
-export type Permission = 'prospects.read' | 'prospects.write' | 'prospects.delete' | 'proposals.approve' | 'team.manage' | 'settings.manage' | 'billing.read' | 'audit.read';
+export type Permission = 'prospects.read' | 'prospects.write' | 'prospects.delete' | 'proposals.approve' | 'team.manage' | 'settings.manage' | 'billing.read' | 'billing.manage' | 'audit.read';
 
 const VIEWER: Permission[] = ['prospects.read'];
 const MEMBER: Permission[] = [...VIEWER, 'prospects.write'];
 const ADMIN: Permission[] = [...MEMBER, 'prospects.delete', 'proposals.approve', 'team.manage', 'settings.manage', 'billing.read', 'audit.read'];
 
 const MATRIX: Record<Role, ReadonlySet<Permission>> = {
-  owner: new Set(ADMIN),
+  owner: new Set([...ADMIN, 'billing.manage' as const]),
   admin: new Set(ADMIN),
   member: new Set(MEMBER),
   viewer: new Set(VIEWER),

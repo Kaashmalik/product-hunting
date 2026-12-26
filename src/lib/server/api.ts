@@ -51,7 +51,7 @@ export async function withMember(req: Request, permission: Permission, handler: 
 
 /** For new work (checks, sends, drafts, concepts): the message to show when the plan is not running, or null. */
 export const planBlock = (s: Session): string | null =>
-  planWorks(s.tenant.plan_status) ? null : s.tenant.plan_status === 'suspended' ? 'This account is paused by MTK, so new work cannot start. Contact MTK support. You can still read and export everything.' : s.tenant.plan_status === 'past_due' ? 'An invoice is overdue, so new work is paused. Pay it under Billing to continue. You can still read and export everything.' : 'This account is closed. You can still read and export everything.';
+  planWorks(s.tenant.plan_status) ? null : s.tenant.plan_status === 'suspended' ? 'This account is paused by MTK, so new work cannot start. Contact MTK support. You can still read and export everything.' : s.tenant.plan_status === 'past_due' ? 'An invoice is overdue, so new work is paused. Pay it under Billing to continue. You can still read and export everything.' : s.tenant.plan_status === 'pending' ? 'New work starts when MTK has confirmed your first payment. See Billing. You can read and export everything.' : s.tenant.plan_status === 'expired' ? 'Your subscription has ended, so new work is paused. Contact MTK to start again. You can still read and export everything.' : 'This account is closed. You can still read and export everything.';
 
 /** They asked not to be contacted, themselves or through another record with the same phone, email or website. */
 export const isSuppressed = (s: Session, prospectId: string) => tenantDb(s.tenantId).rpc<boolean>('is_suppressed', { p_prospect: prospectId });

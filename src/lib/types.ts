@@ -112,7 +112,7 @@ export type Connection = { id: string; kind: 'mtk_crm' | 'webhook'; name: string
 export type Delivery = { id: string; connection_id: string; status: 'pending' | 'sent' | 'failed'; message: string | null; created_at: string; sent_at: string | null };
 export type DraftRow = { id: string; content: Draft; evidence: Evidence[]; created_at: string };
 export type ConceptRow = { id: string; content: Concept; views: number; expires_at: string; revoked_at: string | null; created_at: string; url: string | null };
-export type InvoiceRow = { id: string; number: string; period_start: string; period_end: string; currency: Currency; lines: InvoiceLine[]; total: number; status: 'open' | 'paid' | 'void'; created_at: string };
+export type InvoiceRow = { id: string; number: string; kind: 'arrears' | 'first' | 'renewal' | 'upgrade'; period_start: string | null; period_end: string | null; due_on: string | null; currency: Currency; lines: InvoiceLine[]; total: number; status: 'open' | 'paid' | 'void'; created_at: string };
 
 /** One place where the signed-in person is signed in. */
 export type DeviceRow = { id: string; device: string; created_at: string; last_seen_at: string; current: boolean };

@@ -95,6 +95,16 @@ const REFUSED: Record<string, [string, number]> = {
   changed: ['Someone else changed this first. Reload to see how it is now.', 409],
   gone: ['That was not found, or it is already done.', 404],
   taken: ['That address already belongs to someone on the staff list.', 409],
+  prepaid: ['This company pays before the term. Use the buttons under Subscription.', 409],
+  running: ['A subscription is already running. Upgrade it, change the next term, or let it end.', 409],
+  suspended: ['This company is suspended. Reactivate it first.', 409],
+  trial_used: ['This company already had its trial.', 409],
+  partpaid: ['Money already came in for the open invoice. Take the rest, or refund it, first.', 409],
+  ahead: ['The next term is already paid. Upgrade after it has begun.', 409],
+  smaller: ['An upgrade is a larger plan at a higher price. For anything else, change the next term.', 400],
+  late: ['The term this upgrade was for has ended. Refund what was paid and cancel the invoice.', 409],
+  amount: ['That is more than is left, or not an amount.', 400],
+  used: ['That reference was already used for another payment.', 409],
   self: ['You cannot change your own access. Ask another platform owner.', 409],
 };
 
