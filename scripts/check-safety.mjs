@@ -3,7 +3,7 @@
 // Touches nothing outside this computer: fake-web.mjs stands in for the internet.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { expectStatus, IMPORT, importBody, list, signup, withApp } from './harness.mjs';
+import { expectStatus, IMPORT, importBody, list, signup, withApp, staffOwner } from './harness.mjs';
 
 const until = async (what, fn) => {
   for (let i = 0; i < 300; i += 1) {
@@ -30,13 +30,11 @@ const web = createServer((req, res) => {
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
 
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const SECRET = 'staff-secret-for-checks-0123456789';
-const STAFF = { authorization: `Bearer ${SECRET}` };
 const day = (offset, from = new Date()) => new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate() + offset)).toISOString().slice(0, 10);
 
 await withApp(
   'safety',
-  { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: SECRET, FAKE_WEB_PORT: String(web.address().port), NODE_OPTIONS: `--import=${new URL('./fake-web.mjs', import.meta.url).href}` },
+  { CRON_SECRET: 'cron-secret-for-checks', FAKE_WEB_PORT: String(web.address().port), NODE_OPTIONS: `--import=${new URL('./fake-web.mjs', import.meta.url).href}` },
   async ({ db, client, check }) => {
     const [a, b, staff] = [client(), client(), client()];
     expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
@@ -154,7 +152,8 @@ await withApp(
     });
 
     const beta = (await one("select id from tenants where name = 'Beta'")).id;
-    const setPlan = (plan, status, extra = {}) => staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan, status, by: 'Test Person', reason: 'Testing', ...extra }, STAFF);
+    const mtk = await staffOwner(db, client);
+    const setPlan = (plan, status, { reason } = {}) => mtk.setPlan(alpha, plan, status, reason);
     const now = new Date();
     const month = { start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)), end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)) };
     const days = Math.round((month.end - month.start) / 86_400_000);
@@ -178,7 +177,7 @@ await withApp(
       assert.equal(Number(invoice.total), growth + starter);
       assert.equal((await one('select plan_status from tenants where id = $1', [alpha])).plan_status, 'cancelled');
       assert.match((await a('GET', '/app/billing')).body, new RegExp(invoice.number));
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: beta, plan: 'pilot', status: 'pilot', by: 'Test Person' }, STAFF), 200);
+      expectStatus(await mtk.setPlan(beta, 'pilot', 'pilot'), 200);
       assert.ok(!(await b('GET', '/app/billing')).body.includes(invoice.number));
     });
 
@@ -206,7 +205,7 @@ await withApp(
       expectStatus(await daily(), 200);
       assert.equal(await status(), 'suspended');
       const [invoice] = await invoices();
-      expectStatus(await staff('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 1', by: 'Test Person' }, STAFF), 200);
+      expectStatus(await mtk('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 1', reason: 'Testing' }), 200);
       assert.equal(await status(), 'suspended');
       const refused = await a('POST', '/api/app/audits', { unchecked: true });
       expectStatus(refused, 402);
@@ -222,23 +221,23 @@ await withApp(
       assert.equal((await one("select count(*)::int n from jobs where status = 'pending'")).n, 0);
       expectStatus(await daily(), 200);
       assert.equal(await status(), 'active');
-      expectStatus(await staff('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'void', reference: 'Too late', by: 'Test Person' }, STAFF), 404); // paid stays paid
+      expectStatus(await mtk('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'void', reason: 'Too late' }), 404); // paid stays paid
     });
 
     await check('staff actions say who and why, and customers see only that MTK did it', async () => {
-      const url = '/api/platform/companies';
-      expectStatus(await staff('PATCH', url, { tenantId: alpha, plan: 'growth', status: 'active' }, STAFF), 400);
-      expectStatus(await staff('POST', url, { tenantId: beta, by: 'Test Person' }, STAFF), 400); // no reason
-      expectStatus(await staff('POST', url, { tenantId: beta, by: 'Test Person', reason: 'Owner rang' }, STAFF), 200);
-      const log = await one("select detail from audit_log where tenant_id is null and action = 'member.password_link_created'");
-      assert.deepEqual([log.detail.by, log.detail.reason, log.detail.company], ['Test Person', 'Owner rang', beta]);
+      const url = '/api/platform/company';
+      expectStatus(await mtk.setPlan(alpha, 'growth', 'active', ''), 400);
+      expectStatus(await mtk('POST', url, { id: beta }), 400); // no reason
+      expectStatus(await mtk('POST', url, { id: beta, reason: 'Owner rang' }), 200);
+      const log = await one("select name, reason, company from staff_log where action = 'member.password_link_created'");
+      assert.deepEqual([log.name, log.reason, log.company], ['Test Person', 'Owner rang', beta]);
       const seen = (await b('GET', '/app/audit')).body;
       assert.match(seen, /MTK support/);
       assert.ok(!/Test Person|Owner rang/.test(seen));
     });
 
-    await check('guessing the staff or cron secret is stopped, for that network only', async () => {
-      for (const [path, right] of [['/api/platform/health', STAFF], ['/api/cron/minute', CRON]]) {
+    await check('guessing the cron secret is stopped, for that network only', async () => {
+      for (const [path, right] of [['/api/cron/minute', CRON]]) {
         const guesser = client();
         const seen = [];
         for (let i = 0; i < 14; i += 1) seen.push((await guesser('GET', path, undefined, { authorization: `Bearer wrong-${i}` })).status);

@@ -5,10 +5,9 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { totp } from '../src/lib/server/totp.ts';
-import { expectStatus, IMPORT, importBody, list, PASSWORD, signup, withApp } from './harness.mjs';
+import { expectStatus, IMPORT, importBody, list, PASSWORD, signup, withApp, staffOwner } from './harness.mjs';
 
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const STAFF = { authorization: 'Bearer staff-secret-for-checks-0123456789' };
 const until = async (what, fn) => {
   for (let i = 0; i < 100; i += 1) {
     if (await fn()) return;
@@ -30,7 +29,7 @@ const osm = createServer((req, res) => {
 });
 await new Promise((r) => osm.listen(0, '127.0.0.1', r));
 
-await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: 'staff-secret-for-checks-0123456789', OVERPASS_URL: `http://127.0.0.1:${osm.address().port}/` }, async ({ db, client, check }) => {
+await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', OVERPASS_URL: `http://127.0.0.1:${osm.address().port}/` }, async ({ db, client, check }) => {
   const [a, b, member, viewer, staff] = Array.from({ length: 5 }, client);
   expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
   expectStatus(await signup(b, 'Beta', 'beta@example.com'), 200);
@@ -58,7 +57,7 @@ await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADM
       expectStatus(await a(m, p, {}, { origin: 'https://evil.example' }), 403);
     }
     for (const p of reads) expectStatus(await visitor('GET', p), 401);
-    expectStatus(await visitor('GET', '/api/platform/health'), 401);
+    expectStatus(await visitor('GET', '/api/platform/overview'), 401);
     expectStatus(await visitor('PATCH', '/api/platform/switches', {}), 401);
   });
 
@@ -109,8 +108,9 @@ await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADM
     assert.equal((await a('GET', '/api/app/views')).body.views.length, 1);
   });
 
+  const mtk = await staffOwner(db, client);
   await check('a run can be stopped, frees its checks, and the switch holds work back', async () => {
-    expectStatus(await staff('PATCH', '/api/platform/switches', { name: 'checks', paused: true, reason: 'Testing the switch', by: 'Test Person' }, STAFF), 200);
+    expectStatus(await mtk('PATCH', '/api/platform/switches', { name: 'checks', paused: true, reason: 'Testing the switch' }), 200);
     const refused = await a('POST', '/api/app/audits', { ids: [acme.id] });
     expectStatus(refused, 503);
     assert.match(refused.body.error, /paused by MTK/);
@@ -126,7 +126,7 @@ await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADM
     expectStatus(await a('DELETE', '/api/app/runs', { id: run.id }), 404);
     assert.equal(await count("jobs where kind = 'audit' and status = 'pending'"), 0);
     assert.equal((await a('GET', '/api/app/audits')).body.used, 0);
-    expectStatus(await staff('PATCH', '/api/platform/switches', { name: 'checks', paused: false, reason: 'Done testing', by: 'Test Person' }, STAFF), 200);
+    expectStatus(await mtk('PATCH', '/api/platform/switches', { name: 'checks', paused: false, reason: 'Done testing' }), 200);
     const again = await a('POST', '/api/app/audits', { unchecked: true });
     assert.equal(again.body.queued, 4);
     await until('checks', async () => (await a('GET', '/api/app/audits')).body.waiting === 0);
@@ -323,12 +323,12 @@ await withApp('workspace', { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADM
   });
 
   await check('staff see health in totals, never prospects', async () => {
-    const res = await staff('GET', '/api/platform/health', undefined, STAFF);
+    const res = await mtk('GET', '/api/platform/overview');
     expectStatus(res, 200);
-    assert.equal(res.body.companies.length, 2);
+    assert.deepEqual(res.body.companies, { pilot: 2 });
     assert.equal(res.body.queue.stuck, 0);
     assert.ok(!JSON.stringify(res.body).includes('Acme'));
-    expectStatus(await staff('PATCH', '/api/platform/switches', { name: 'everything', paused: true, reason: 'No such switch', by: 'Test Person' }, STAFF), 400);
+    expectStatus(await mtk('PATCH', '/api/platform/switches', { name: 'everything', paused: true, reason: 'No such switch' }), 400);
   });
 
   await check('required two-step sign-in closes everything but setting it up', async () => {

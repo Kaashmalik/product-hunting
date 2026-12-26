@@ -23,11 +23,10 @@ const web = createServer((req, res) => {
 });
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const STAFF = { authorization: 'Bearer staff-secret-for-checks-0123456789' };
 
 await withApp(
   'access',
-  { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: 'staff-secret-for-checks-0123456789', MAIL_TEST_URL: '', FAKE_WEB_PORT: String(web.address().port), NODE_OPTIONS: `--import=${new URL('./fake-web.mjs', import.meta.url).href}` },
+  { CRON_SECRET: 'cron-secret-for-checks', MAIL_TEST_URL: '', FAKE_WEB_PORT: String(web.address().port), NODE_OPTIONS: `--import=${new URL('./fake-web.mjs', import.meta.url).href}` },
   async ({ db, client, check }) => {
     const [a, b, cron] = [client(), client(), client()];
     expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
@@ -92,7 +91,7 @@ await withApp(
         signup: () => signup(client(), 'Gamma', 'gamma@example.com'),
         invite: () => client()('POST', '/api/auth/invite', { token: 'x'.repeat(43), name: 'Someone', password: PASSWORD }),
         verify: () => client()('POST', '/api/auth/verify', { token: 'x'.repeat(43) }),
-        staff: () => client()('GET', '/api/platform/companies', undefined, STAFF),
+        staff: () => client()('POST', '/api/staff/login', { email: 'owner@staff.example.com', password: PASSWORD }),
         cron: () => client()('GET', '/api/cron/minute', undefined, CRON),
         team: () => spare('POST', '/api/app/team', { email: 'new@example.com', role: 'member' }),
         password: () => spare('POST', '/api/app/security/password', { current: PASSWORD, password: 'another long password' }),
@@ -111,7 +110,7 @@ await withApp(
         await db.query('alter table rate_limits_away rename to rate_limits');
       }
       expectStatus(await calls.login(), 200);
-      expectStatus(await calls.staff(), 200);
+      expectStatus(await calls.staff(), 401);
       assert.equal((await one("select count(*)::int n from tenants where name = 'Gamma'")).n, 0);
       assert.ok((await one("select count(*)::int n from error_log where source = 'limits'")).n > 0);
     });

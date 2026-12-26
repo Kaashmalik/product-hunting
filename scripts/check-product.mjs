@@ -3,7 +3,7 @@
 // is one the app refuses to open, and a local server stands in for the AI service.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { expectStatus, IMPORT, importBody, list, signup, withApp } from './harness.mjs';
+import { expectStatus, IMPORT, importBody, list, signup, withApp, staffOwner } from './harness.mjs';
 
 let aiCalls = 0;
 let lastPrompt = '';
@@ -33,11 +33,10 @@ const until = async (what, fn) => {
   throw new Error(`Timed out: ${what}`);
 };
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const STAFF = { authorization: 'Bearer staff-secret-for-checks-0123456789' };
 
 await withApp(
   'product',
-  { ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${ai.address().port}`, CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: 'staff-secret-for-checks-0123456789' },
+  { ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${ai.address().port}`, CRON_SECRET: 'cron-secret-for-checks' },
   async ({ db, client, check }) => {
     const [a, b, staff] = [client(), client(), client()];
     expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
@@ -207,10 +206,11 @@ await withApp(
       expectStatus(await details(acme.id, b), 404);
     });
 
+    const mtk = await staffOwner(db, client);
     await check('staff set plans; invoices are made once; late payment pauses new work only', async () => {
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }), 401);
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }, { authorization: CRON.authorization }), 401);
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }, STAFF), 200);
+      expectStatus(await staff('PATCH', '/api/platform/companies', { id: alpha, plan: 'starter', status: 'active', was: { plan: 'pilot', status: 'pilot' }, reason: 'Testing' }), 401);
+      expectStatus(await staff('PATCH', '/api/platform/companies', { id: alpha, plan: 'starter', status: 'active', was: { plan: 'pilot', status: 'pilot' }, reason: 'Testing' }, { authorization: CRON.authorization }), 401);
+      expectStatus(await mtk.setPlan(alpha, 'starter', 'active'), 200);
       await db.query("update subscription_periods set started_on = '2020-01-01' where tenant_id = $1", [alpha]);
       for (const invoices of [1, 0]) {
         const res = await staff('GET', '/api/cron/daily', undefined, CRON);
@@ -226,7 +226,7 @@ await withApp(
       expectStatus(await a('POST', '/api/app/audits', { ids: [acme.id] }), 402);
       expectStatus(await write(), 402);
       expectStatus(await a('GET', '/api/app/export'), 200);
-      expectStatus(await staff('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 123', by: 'Test Person' }, STAFF), 200);
+      expectStatus(await mtk('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 123', reason: 'Seen in the bank' }), 200);
       expectStatus(await a('POST', '/api/app/audits', { ids: [acme.id] }), 200);
       await until('last check', async () => (await a('GET', '/api/app/audits')).body.waiting === 0);
     });

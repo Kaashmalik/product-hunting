@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { totp } from '../src/lib/server/totp.ts';
-import { expectStatus, IMPORT, importBody, list, PASSWORD, signup, withApp } from './harness.mjs';
+import { expectStatus, IMPORT, importBody, list, PASSWORD, signup, withApp, staffOwner } from './harness.mjs';
 
 const until = async (what, fn) => {
   for (let i = 0; i < 150; i += 1) {
@@ -32,15 +32,13 @@ const post = createServer(async (req, res) => {
 await new Promise((r) => post.listen(0, '127.0.0.1', r));
 
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const SECRET = 'staff-secret-for-checks-0123456789';
-const STAFF = { authorization: `Bearer ${SECRET}` };
 const sha = (v) => createHash('sha256').update(v).digest('hex');
 const linkIn = (mail) => /https?:\/\/\S+/.exec(mail.text)[0];
 const tokenIn = (mail) => linkIn(mail).split('/').pop();
 
 await withApp(
   'people',
-  { CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: SECRET, EMAIL_PROVIDER: 'mailpit', EMAIL_URL: `http://127.0.0.1:${post.address().port}`, EMAIL_FROM: 'MTK Prospect AI <no-reply@example.test>' },
+  { CRON_SECRET: 'cron-secret-for-checks', EMAIL_PROVIDER: 'mailpit', EMAIL_URL: `http://127.0.0.1:${post.address().port}`, EMAIL_FROM: 'MTK Prospect AI <no-reply@example.test>' },
   async ({ db, base, client, check }) => {
     const one = async (sql, args = []) => (await db.query(sql, args)).rows[0];
     const mail = (to, subject, after = 0) => until(`mail to ${to}: ${subject}`, () => mails.slice(after).findLast((m) => m.to === to && subject.test(m.subject)));
@@ -386,10 +384,10 @@ await withApp(
       expectStatus(await client()('POST', '/api/auth/forgot', { email: 'beta@example.com' }, { 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' }), 200);
       assert.ok(linkIn(await mail('beta@example.com', /password/, from)).startsWith(`${base}/invite/`));
       const from2 = mails.length;
-      const res = await client()('POST', '/api/platform/companies', { tenantId: beta.id, by: 'Test Person', reason: 'Lost phone, rang back' }, STAFF);
+      const res = await (await staffOwner(db, client))('POST', '/api/platform/company', { id: beta.id, reason: 'Lost phone, rang back' });
       expectStatus(res, 200);
-      assert.ok(res.body.link.startsWith(`${base}/invite/`));
-      await mail('beta@example.com', /support/i, from2);
+      assert.deepEqual(res.body, { emailed: 'beta@example.com' }); // staff never see it
+      assert.ok(linkIn(await mail('beta@example.com', /support/i, from2)).startsWith(`${base}/invite/`));
     });
   },
   ['job email'],

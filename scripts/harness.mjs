@@ -1,7 +1,7 @@
 // Starts the built app on a throwaway in-memory Postgres and gives the checks a few helpers.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { openDb, serveDb } from './dev-db.mjs';
@@ -21,6 +21,21 @@ export const expectStatus = (res, status) => assert.equal(res.status, status, JS
 export const list = async (call, query = '') => (await call('GET', `/api/app/prospects${query}`)).body;
 export const signup = (call, company, email, code = 'check-app-code') => call('POST', '/api/auth/signup', { code, businessName: company, country: 'US', name: `${company} owner`, email, password: PASSWORD });
 
+/** A platform owner who is signed in and has just entered a code, made straight in the database. scripts/check-staff.mjs tests the way in. */
+export async function staffOwner(db, client) {
+  const token = randomBytes(32).toString('base64url');
+  const { rows } = await db.query("insert into staff (email, name, role, totp_secret_enc) values ('owner@staff.example.com', 'Test Person', 'owner', 'x') returning id");
+  await db.query("insert into staff_sessions (token_hash, staff_id, totp_ok, confirmed_at, expires_at) values ($1, $2, true, now(), now() + interval '1 hour')", [createHash('sha256').update(token).digest('hex'), rows[0].id]);
+  const browser = client();
+  const call = (method, path, data) => browser(method, path, data, { cookie: `pr_staff=${token}` });
+  /** From whatever it is now. */
+  call.setPlan = async (id, plan, status, reason = 'Testing') => {
+    const now = (await db.query('select plan, plan_status as status from tenants where id = $1', [id])).rows[0];
+    return call('PATCH', '/api/platform/companies', { id, plan, status, was: now, reason });
+  };
+  return call;
+}
+
 /** Runs `body({ db, base, client, check })` and always cleans up. Any row in error_log not named in `expectedErrors` is a failure. */
 export async function withApp(label, env, body, expectedErrors = []) {
   const [dbPort, port] = [await freePort(), await freePort()];
@@ -37,19 +52,21 @@ export async function withApp(label, env, body, expectedErrors = []) {
   app.stderr.on('data', (d) => (log += d));
 
   let ip = 1;
-  /** One browser: keeps its own cookie. */
+  /** One browser: keeps its own cookies. */
   function client() {
-    let cookie = '';
+    const jar = new Map();
     const address = `10.0.0.${ip++}`;
     return async (method, path, data, headers = {}) => {
       const res = await fetch(base + path, {
         method,
         redirect: 'manual',
-        headers: { 'Content-Type': 'application/json', origin: base, 'x-real-ip': address, cookie, ...headers },
+        headers: { 'Content-Type': 'application/json', origin: base, 'x-real-ip': address, cookie: [...jar].map((c) => c.join('=')).join('; '), ...headers },
         body: data === undefined ? undefined : JSON.stringify(data),
       });
-      const set = res.headers.getSetCookie().find((c) => c.startsWith('pr_session='));
-      if (set) cookie = set.split(';')[0];
+      for (const c of res.headers.getSetCookie()) {
+        const [, name, value] = /^(pr_session|pr_staff)=([^;]*)/.exec(c) ?? [];
+        if (name) jar.set(name, value);
+      }
       const text = await res.text();
       return { status: res.status, location: res.headers.get('location'), headers: res.headers, body: text.startsWith('{') ? JSON.parse(text) : text };
     };
