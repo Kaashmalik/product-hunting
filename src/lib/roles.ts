@@ -26,11 +26,16 @@ export const ROLE_LABELS: Record<Role, string> = {
   viewer: 'Viewer: read-only',
 };
 
+export const ROLE_NAMES: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member', viewer: 'Viewer' };
+
 export const isRole = (value: unknown): value is Role => (ROLES as readonly string[]).includes(value as string);
 
 export function can(role: Role, permission: Permission): boolean {
   return MATRIX[role]?.has(permission) ?? false;
 }
+
+/** Taking the whole list away as a file. Members only when an owner or admin allowed them. */
+export const canExport = (who: { role: Role; canExport: boolean }) => who.role === 'owner' || who.role === 'admin' || (who.role === 'member' && who.canExport);
 
 /** Owners invite anyone but another owner; admins invite members and viewers. */
 export function canGrantRole(actor: Role, target: Role): boolean {

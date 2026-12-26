@@ -100,6 +100,7 @@ export async function retention(now = Date.now()): Promise<void> {
   await systemDb.remove('runs', { created_at: before(365) });
   await systemDb.remove('concepts', { expires_at: before(90) });
   await systemDb.remove('invites', { expires_at: before(30) });
+  await systemDb.remove('emails', { created_at: before(90) });
   await systemDb.remove('sessions', { expires_at: before(0) });
   await systemDb.remove('rate_limits', { reset_at: before(1) });
 }

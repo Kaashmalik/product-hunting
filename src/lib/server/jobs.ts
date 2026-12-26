@@ -10,14 +10,15 @@ import { deliver, type ConnectionKind } from '@/lib/server/deliver';
 import { logError } from '@/lib/server/ops';
 import { searchAndImport } from '@/lib/server/search';
 import { SafeFetchError } from '@/lib/server/safe-fetch';
+import { sendEmail } from '@/lib/server/mail';
 import { decryptText } from '@/lib/server/secretbox';
 
 /**
  * Background work in Postgres (`jobs`), adapted from MTK Tijarat. Runs right after the request
  * that queued it and again every minute from /api/cron/minute, which picks up anything left.
  */
-type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery' | 'search'; target_id: string; attempts: number };
-/** Also written in claim_jobs (migration 0005), which ends work whose worker was killed before it could count. */
+type Job = { id: number; tenant_id: string; kind: 'audit' | 'delivery' | 'search' | 'email'; target_id: string; attempts: number };
+/** Also written in claim_jobs (migration 0008), which ends work whose worker was killed before it could count. */
 const MAX_ATTEMPTS = 5;
 class Retry extends Error {}
 
@@ -67,12 +68,25 @@ async function runSearchJob(job: Job): Promise<void> {
   await db.update('runs', { id: `eq.${run.id}` }, { state: 'succeeded', ...result, ended_at: new Date().toISOString() });
 }
 
-const RUN = { audit: runAudit, delivery: runDelivery, search: runSearchJob };
+async function runEmail(job: Job): Promise<void> {
+  const db = tenantDb(job.tenant_id);
+  // Gone when the invitation was taken back or replaced meanwhile.
+  const row = await db.one<{ id: string; to_email: string; payload_enc: string | null; status: string }>('emails', { id: `eq.${job.target_id}`, select: 'id,to_email,payload_enc,status' });
+  if (!row || row.status !== 'queued') return;
+  const content = decryptText(row.payload_enc ?? '');
+  const result = content ? await sendEmail(row.id, row.to_email, JSON.parse(content)) : ({ ok: false, retry: false, message: 'The saved email cannot be read. Send it again.' } as const);
+  if (!result.ok && result.retry && job.attempts < MAX_ATTEMPTS) throw new Retry(result.message);
+  await db.update('emails', { id: `eq.${row.id}`, status: 'eq.queued' }, { status: result.ok ? 'sent' : 'failed', message: result.ok ? null : result.message, payload_enc: null, ...(result.ok ? { sent_at: new Date().toISOString() } : {}) });
+  if (!result.ok) await logError('job email', result.message, job.tenant_id);
+}
+
+const RUN = { audit: runAudit, delivery: runDelivery, search: runSearchJob, email: runEmail };
 /** How each kind of work is marked when every try failed. */
 const GIVE_UP = {
   audit: ['audits', { status: 'failed', note: 'This did not finish after several tries.' }],
   delivery: ['deliveries', { status: 'failed', message: 'This did not finish after several tries.' }],
   search: ['runs', { state: 'failed', message: 'OpenStreetMap did not answer after several tries.' }],
+  email: ['emails', { status: 'failed', message: 'This did not finish after several tries.', payload_enc: null }],
 } as const;
 
 async function runOne(job: Job): Promise<void> {
@@ -86,7 +100,7 @@ async function runOne(job: Job): Promise<void> {
     const kept = await systemDb.update('jobs', mine, { status: final ? 'failed' : 'pending', run_at: new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString(), last_error: String(error instanceof Error ? error.message : error).slice(0, 300) });
     if (final && kept.length) {
       const [table, patch] = GIVE_UP[job.kind];
-      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { ...patch, ...(job.kind === 'delivery' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
+      await tenantDb(job.tenant_id).update(table, { id: `eq.${job.target_id}` }, { ...patch, ...(job.kind === 'delivery' || job.kind === 'email' ? {} : { [job.kind === 'audit' ? 'finished_at' : 'ended_at']: new Date().toISOString() }) });
     }
     if (final || !(error instanceof Retry)) await logError(`job ${job.kind}`, error, job.tenant_id);
   }

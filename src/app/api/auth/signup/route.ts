@@ -3,6 +3,7 @@ import { fail, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
 import { hashPassword, passwordProblem } from '@/lib/server/passwords';
+import { sendVerification } from '@/lib/server/verify';
 import { createSession, setSessionCookie } from '@/lib/server/session';
 import { COUNTRIES, COUNTRY_CODES } from '@/lib/places';
 import { email as cleanEmail, oneOf, text } from '@/lib/validate';
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
     const { token, expires } = await createSession(member);
     await setSessionCookie(token, expires);
     await audit(tenant.id, member.id, 'tenant.created', tenant.id, { country });
+    await sendVerification(tenant.id, { id: member.id, email }).catch((error) => logError('verification', error, tenant.id));
     return json({ ok: true, next: '/app/prospects' });
   } catch (error) {
     await logError('signup', error);

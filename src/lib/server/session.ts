@@ -23,6 +23,9 @@ export type Session = {
   email: string;
   tenant: Tenant;
   totpEnabled: boolean;
+  emailVerified: boolean;
+  /** Set by an owner or admin; ask canExport() in roles.ts. */
+  canExport: boolean;
 };
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -64,7 +67,7 @@ type SessionRow = {
   totp_required: boolean;
   totp_ok: boolean;
   expires_at: string;
-  members: { id: string; tenant_id: string; email: string; name: string; role: string; active: boolean; totp_secret_enc: string | null } | null;
+  members: { id: string; tenant_id: string; email: string; name: string; role: string; active: boolean; totp_secret_enc: string | null; email_verified_at: string | null; can_export: boolean } | null;
   tenants: Tenant | null;
 };
 
@@ -74,7 +77,7 @@ export async function sessionRow(): Promise<SessionRow | null> {
   if (!token || token.length > 100) return null;
   const row = await systemDb.one<SessionRow>('sessions', {
     token_hash: `eq.${hashToken(token)}`,
-    select: '*,members(id,tenant_id,email,name,role,active,totp_secret_enc),tenants(*)',
+    select: '*,members(id,tenant_id,email,name,role,active,totp_secret_enc,email_verified_at,can_export),tenants(*)',
   });
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return null;
   const m = row.members;
@@ -96,6 +99,8 @@ export async function readSession(): Promise<Session | null> {
     email: m.email,
     tenant: row.tenants!,
     totpEnabled: Boolean(m.totp_secret_enc),
+    emailVerified: Boolean(m.email_verified_at),
+    canExport: m.can_export,
   };
 }
 

@@ -5,6 +5,7 @@ import { sameOrigin } from '@/lib/validate';
 import { DbError, tenantDb } from '@/lib/server/db';
 import { clientIp, limitReached, logError, rateLimited } from '@/lib/server/ops';
 import { needsTwoStep, readSession, type Session } from '@/lib/server/session';
+import type { Prospect } from '@/lib/types';
 
 /**
  * Wrapper for every /api/app route: signed-in member, permission, CSRF check
@@ -46,6 +47,14 @@ export const planBlock = (s: Session): string | null =>
 export const isSuppressed = (s: Session, prospectId: string) => tenantDb(s.tenantId).rpc<boolean>('is_suppressed', { p_prospect: prospectId });
 /** The same question for many: those of `ids` on the do-not-contact list, or all of them without `ids`. */
 export const suppressedIds = async (s: Session, ids?: string[]) => new Set(await tenantDb(s.tenantId).rpc<string[]>('suppressed_ids', ids ? { p_ids: ids } : {}));
+/** Leaves out every way to reach the ones who asked not to be contacted. The record itself keeps them, to recognise the business when it turns up again. */
+export async function hideContacts<T extends Pick<Prospect, 'id' | 'status'>>(s: Session, rows: T[]): Promise<T[]> {
+  // The database keeps every one of them rejected (migration 0006), so most lists need no question.
+  const maybe = rows.filter((p) => p.status === 'rejected').map((p) => p.id);
+  if (!maybe.length) return rows;
+  const closed = await suppressedIds(s, maybe);
+  return rows.map((p) => (closed.has(p.id) ? { ...p, website: null, domain: null, phone_e164: null, email: null, address: null, contact_hidden: true } : p));
+}
 export const SUPPRESSED = 'They asked not to be contacted, so nothing new can be made for them.';
 
 /** Shortest secret each kind of route accepts. A shorter or missing one closes the routes. */

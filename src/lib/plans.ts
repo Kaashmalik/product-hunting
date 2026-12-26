@@ -15,6 +15,9 @@ export const PLANS: Record<PlanId, Plan> = {
   agency: { name: 'Agency', price: { PKR: 54_999_00, USD: 199_00 }, audits: 10_000, drafts: 600, seats: 25 },
 };
 
+/** Seats per plan, for the database functions that decide who fits (migration 0008). */
+export const SEATS = Object.fromEntries(PLAN_IDS.map((id) => [id, PLANS[id].seats]));
+
 /** A late, suspended or cancelled account keeps reading and exporting; new checks, drafts and sends wait. */
 export const planWorks = (status: PlanStatus) => status === 'pilot' || status === 'active';
 export const currencyFor = (country: string): Currency => (country === 'PK' ? 'PKR' : 'USD');

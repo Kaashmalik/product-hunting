@@ -1,7 +1,8 @@
 import { aiReady } from '@/lib/server/ai';
-import { fail, isSuppressed, json, withMember } from '@/lib/server/api';
+import { fail, hideContacts, isSuppressed, json, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { decryptText } from '@/lib/server/secretbox';
+import { linkTo } from '@/lib/server/site';
 import type { Audit, ConceptRow, Connection, Delivery, DraftRow, Note, Prospect, ProspectDetails, Review, Task } from '@/lib/types';
 import { uuid } from '@/lib/validate';
 
@@ -28,17 +29,19 @@ export function GET(req: Request) {
       db.rpc<string[]>('tag_names'),
     ]);
     if (!prospect) return fail('That prospect was not found.', 404);
+    const audit = audits.find((a) => a.status !== 'queued') ?? null;
     const details: ProspectDetails = {
-      prospect,
-      audit: audits.find((a) => a.status !== 'queued') ?? null,
+      prospect: suppressed ? (await hideContacts(s, [prospect]))[0] : prospect,
+      // Old checks and drafts name the website and phone too.
+      audit: audit && suppressed ? { ...audit, final_url: null, findings: [], pages: [] } : audit,
       checking: audits.some((a) => a.status === 'queued'),
       reviews,
       deliveries,
       connections,
-      drafts,
+      drafts: suppressed ? [] : drafts,
       concepts: concepts.map(({ token_enc, ...c }) => {
         const token = c.revoked_at || new Date(c.expires_at).getTime() < Date.now() ? null : decryptText(token_enc);
-        return { ...c, url: token ? `${new URL(req.url).origin}/c/${token}` : null };
+        return { ...c, url: token ? linkTo(`/c/${token}`) : null };
       }),
       aiReady: aiReady(),
       notes,

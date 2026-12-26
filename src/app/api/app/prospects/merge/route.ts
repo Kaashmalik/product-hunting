@@ -1,4 +1,4 @@
-import { fail, json, readJson, withMember } from '@/lib/server/api';
+import { fail, hideContacts, json, readJson, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { audit } from '@/lib/server/ops';
 import { scoreAgain } from '@/lib/server/scoring';
@@ -18,7 +18,7 @@ export function GET(req: Request) {
     const same = await Promise.all(
       ([['phone_e164', p.phone_e164], ['domain', p.domain], ['name_key', p.name_key]] as const).map(([key, value]) => (value ? db.select<Prospect>('prospects', { [key]: `eq.${value}`, id: `neq.${id}`, select: SHOWN, limit: 10 }) : [])),
     );
-    return json({ similar: [...new Map(same.flat().map((x) => [x.id, x])).values()].slice(0, 10) });
+    return json({ similar: await hideContacts(s, [...new Map(same.flat().map((x) => [x.id, x])).values()].slice(0, 10)) });
   });
 }
 
@@ -29,7 +29,8 @@ export function POST(req: Request) {
     const [keep, drop] = [uuid(body.keep), uuid(body.drop)];
     if (!keep || !drop || keep === drop) return fail('Choose two different prospects.');
     const db = tenantDb(s.tenantId);
-    const gone = await db.one<Prospect>('prospects', { id: `eq.${drop}`, select: SHOWN });
+    const found = await db.one<Prospect>('prospects', { id: `eq.${drop}`, select: SHOWN });
+    const [gone] = found ? await hideContacts(s, [found]) : [];
     if (!gone || !(await db.rpc<boolean>('merge_prospects', { p_keep: keep, p_drop: drop }))) return fail('One of those prospects was not found.', 404);
     await scoreAgain(s.tenantId, keep);
     // What was folded in stays readable in the activity log.

@@ -1,7 +1,9 @@
 import { currencyFor, PLAN_IDS, PLANS, type Currency } from '@/lib/plans';
 import { bearerProblem, fail, json, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
+import { notify } from '@/lib/server/mail';
 import { auditStaff } from '@/lib/server/ops';
+import { dropRecoveryCodes } from '@/lib/server/recovery';
 import { passwordResetLink } from '@/lib/server/reset';
 import type { Tenant } from '@/lib/types';
 import { oneOf, text, uuid } from '@/lib/validate';
@@ -58,8 +60,13 @@ export async function POST(req: Request) {
   const db = tenantDb(id);
   const owner = await db.one<{ id: string; email: string; role: string }>('members', { role: 'eq.owner', select: 'id,email,role' });
   if (!owner) return fail('Company not found.', 404);
-  if (body.clearTwoStep === true) await db.update('members', { id: `eq.${owner.id}` }, { totp_secret_enc: null });
-  const link = await passwordResetLink(id, owner, null, new URL(req.url).origin);
-  await auditStaff(req, by, id, 'member.password_link_created', owner.id, { clearedTwoStep: body.clearTwoStep === true }, reason);
+  const clearedTwoStep = body.clearTwoStep === true;
+  if (clearedTwoStep) {
+    await db.update('members', { id: `eq.${owner.id}` }, { totp_secret_enc: null });
+    await dropRecoveryCodes(db, owner.id);
+  }
+  const { link, tokenHash } = await passwordResetLink(id, owner, null);
+  await auditStaff(req, by, id, 'member.password_link_created', owner.id, { clearedTwoStep }, reason);
+  await notify(id, owner, { kind: 'support_link', clearedTwoStep }, tokenHash);
   return json({ link });
 }

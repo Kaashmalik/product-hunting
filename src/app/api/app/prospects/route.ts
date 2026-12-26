@@ -1,5 +1,5 @@
 import { COUNTRY_CODES, normalisePhone } from '@/lib/places';
-import { fail, isSuppressed, json, readJson, withMember } from '@/lib/server/api';
+import { fail, hideContacts, isSuppressed, json, readJson, withMember } from '@/lib/server/api';
 import { matchKey, websiteOf } from '@/lib/prospect-import';
 import { tradeOf } from '@/lib/markets';
 import { scoreAgain } from '@/lib/server/scoring';
@@ -54,7 +54,7 @@ export function GET(req: Request) {
       }),
       db.count('prospects', filter),
     ]);
-    return json({ prospects, total, page, pageSize: PAGE_SIZE });
+    return json({ prospects: await hideContacts(s, prospects), total, page, pageSize: PAGE_SIZE });
   });
 }
 
@@ -116,6 +116,8 @@ export function PUT(req: Request) {
     const db = tenantDb(s.tenantId);
     const old = await db.one<Prospect>('prospects', { id: `eq.${id}` });
     if (!old) return fail('That prospect was not found.', 404);
+    // Their details are not shown, so what comes back would replace what the do-not-contact list matches on.
+    if (await isSuppressed(s, id)) return fail('They asked not to be contacted, so these details can no longer be changed.', 409);
     const industry = given.industry || null;
     const next = { name, ...site, phone_e164, email, industry, trade: tradeOf(industry ?? name), address: given.address || null, city: given.city || null, region: given.region || null, country, name_key: matchKey(name), city_key: matchKey(given.city) };
     const newSite = old.website !== next.website;

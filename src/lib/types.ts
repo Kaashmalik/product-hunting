@@ -52,6 +52,8 @@ export type Prospect = {
   id: string;
   name: string;
   website: string | null;
+  /** They asked not to be contacted: website, phone, email and address were left out. */
+  contact_hidden?: true;
   domain: string | null;
   phone_e164: string | null;
   email: string | null;

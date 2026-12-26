@@ -2,6 +2,7 @@ import { csvLine } from '@/lib/csv';
 import { fail, suppressedIds, withMember } from '@/lib/server/api';
 import { tenantDb } from '@/lib/server/db';
 import { audit, rateLimited } from '@/lib/server/ops';
+import { canExport } from '@/lib/roles';
 import { PROSPECT_STATUSES, type Prospect } from '@/lib/types';
 import { oneOf } from '@/lib/validate';
 
@@ -9,10 +10,14 @@ export const maxDuration = 60;
 
 /**
  * All prospects, or one ?status=, as a CSV for any other CRM. Works whatever the plan status.
- * Businesses that asked not to be contacted keep their row, marked and without any way to reach them.
+ * For owners, admins and members they allow. Businesses that asked not to be contacted keep their row, marked and without any way to reach them.
  */
 export function GET(req: Request) {
   return withMember(req, 'prospects.read', async (s) => {
+    if (!canExport(s)) {
+      await audit(s.tenantId, s.memberId, 'prospects.export_refused');
+      return fail('You cannot export prospects. Ask the owner or an admin to allow it.', 403);
+    }
     // Each export reads the whole list into memory.
     if (await rateLimited(`export:${s.tenantId}`, 60 * 60_000, 20)) return fail('Too many exports this hour. Wait a while and try again.', 429);
     const status = oneOf(new URL(req.url).searchParams.get('status'), PROSPECT_STATUSES);
