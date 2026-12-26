@@ -25,7 +25,7 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR17 Drafts to send by hand | Built | The app has no way to send messages. That is deliberate |
 | FR18 Results from the CRM | Built | Signed events, each counted once. The stage is a copy; the CRM decides |
 | FR19 Repeating work | Built | Weekly or monthly searches, with pause. Nothing else repeats |
-| FR20 Plans and billing | Built | Bank or wallet transfer, marked paid by staff. Invoices follow the plans a company had on each day, and cannot be edited. Staff can suspend a company. No card payments, so no payment webhook |
+| FR20 Plans and billing | Built | Paid before each month or year, in dollars or rupees. Staff confirm bank and wallet transfers, in parts if needed. Trials, renewals, grace days, upgrades, changes at the next term, ending, refunds and credits. Invoices cannot be edited. No card payments and no provider; only the shape of a connection is written down |
 | FR21 Public pages | Built | Next.js, not Astro. The sample is made up and says so |
 | FR22 Staff tools | Built | A portal at `/staff` with named accounts, required two-step sign-in and three roles ([how](OPERATIONS.md)). Companies, plans, limits, features, invoices, failed work, usage, switches, people and a log. Staff cannot open a company's data |
 

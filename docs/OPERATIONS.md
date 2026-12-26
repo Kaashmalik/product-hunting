@@ -17,7 +17,7 @@ Everyone else is added under People and roles. Nobody sees anything before setti
 | Remove an owner's lost authenticator; pass on a link when email is off | | Yes | Yes |
 | Plans, limits, features, suspending, payments | | Yes | Yes |
 | Usage and costs, people, staff log | | See | See |
-| Platform switches; add, change and remove staff | | | Yes |
+| Refunds and credits; platform switches; add, change and remove staff | | | Yes |
 | A customer's prospects, notes, drafts or contacts | Never | Never | Never |
 
 - **Sessions** end after 30 minutes without use and after 8 hours. A change needs a reason, and a code from the last 10 minutes.
@@ -25,12 +25,20 @@ Everyone else is added under People and roles. Nobody sees anything before setti
 - **Someone leaves:** turn their access off. They are signed out at once.
 - **Lost phone:** a recovery code signs them in, then "Move to a new phone" under My staff account. Without codes, another owner presses "Lost phone".
 - **No owner can sign in:** in the Supabase SQL editor run `update staff set active = false where role = 'owner'`, then the command above.
-- **A payment:** see the money in the bank first, then confirm it with the bank's reference. It cannot be undone.
+- **A payment:** see the money in the bank first, then confirm it with the bank's reference. A mistake is corrected with a refund, not by deleting.
 - **Suspending** stops new work at once; people can still read and export.
 
 Owners and admins make password links for their own team under Settings. With email on, the link goes to the person alone, and anyone can use "Forgot your password?".
 
-- **Billing:** each day at 02:00 UTC the app creates any missing invoice for last month. After 14 unpaid days the company is past due: new checks, drafts, sends and concept pages stop; reading and exporting continue. Paying turns it back on. A company that changed or cancelled its plan is still billed for the days it used. Invoices cannot be edited: void a wrong one with a reason.
+- **Billing:** companies pay before each month or year. The app takes no payments: money arrives at your bank or wallet, and staff confirm it.
+  1. *Start a subscription* on the company's page makes the first invoice, with a free trial if you want. The plan starts on the day you confirm the payment, or after the trial.
+  2. The next invoice is made 7 days before the paid time ends. After that day people can work for 7 more days (*Renewal due*); then new work stops and the invoice is cancelled. Reading and exporting always stay open.
+  3. *Upgrade now* makes an invoice for the days left: the new price less what is already paid. It starts when that is paid.
+  4. *Change the next term* is for a smaller plan, another price, or a year instead of a month.
+  5. *End it* lets the plan run to the end of the paid time. The company's owner can do this too, under Billing.
+- **Confirming a payment:** enter only what you saw arrive, with its reference. Parts add up. Each reference counts once; if one transfer pays two invoices, add `-2` to the second. A mistake is corrected with a refund.
+- **Refunds and credits** (owners only): send the money first, then record it, or keep it as credit for a later invoice. The invoice and the paid time stay as they are.
+- **Paying after the month:** companies that already did so go on until you start a subscription for them and its first invoice is paid. The last invoice covers the days before. For them, each day at 02:00 UTC the app creates any missing invoice for last month, and after 14 unpaid days new work stops until it is paid.
 - **Seats:** everyone with access and every open invitation uses one. When a plan gets smaller nobody is removed; nobody new can join until there is room, and people with an open invitation get in while seats last. A suspended or cancelled company takes nobody new.
 - **Export:** owners and admins always, viewers never, members when an owner or admin ticks "May export". Exports, and refused tries, are in the activity log.
 - **Email:** Settings shows each invitation as sent or not delivered. "Sent" means the provider took it; look for bounces with the provider. A busy provider is tried 5 times over about 15 minutes; then there is a `job email` row in `error_log`. We keep who got what kind of email and when for 90 days, never the text.
@@ -38,7 +46,7 @@ Owners and admins make password links for their own team under Settings. With em
 - **Database trouble:** while limits cannot be counted, sign-in, sign-up, links, staff routes and other limited work answer "Try again in a minute" (503) instead of running without a limit. Look for `limits` in `error_log`. It clears by itself.
 - **Websites:** "Not found once" gets a second look 6 hours later, without using up the plan. Only then is a web address called gone. An empty website field means our records list none, not that there is none.
 - **Lost phone:** a recovery code signs the person in once. Without codes, an owner needs `clearTwoStep` above.
-- **Suspending:** stops new work, queued work and concept pages, and stops billing from that day. Nothing automatic ends it; set `active` again. Reading and exporting continue.
+- **Suspending:** stops new work, queued work and concept pages, and no new invoice is made meanwhile. Time already paid for runs on; give credit if you want to make up for it. Nothing automatic ends a suspension. Reading and exporting continue.
 - **Prices** in `src/lib/plans.ts` apply to plans that start later. A company keeps the price it started with.
 - **Errors:** look at the `error_log` table weekly. `discover` means the map server was busy; `ai draft` means Anthropic did not answer; `secret` means someone is guessing the cron secret. Wrong staff sign-ins are in the staff log, under Security.
 - **Stuck work:** failed jobs are tried 5 times over about 15 minutes. Work that ends its worker is picked up again after 5 minutes, and after the fifth time marked failed with a `job` row in `error_log`; people can try it again from the app. If "Checking websites" never falls, look at the Vercel cron log.

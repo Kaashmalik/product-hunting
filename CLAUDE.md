@@ -15,9 +15,11 @@ Read README.md first. Rules that are easy to break:
 - **Seats and invitations change only through the functions in migration 0008,** which lock the company first.
 - **Lists and details go through `hideContacts`,** so people who asked not to be contacted are never shown with contact details.
 - **A page from outside is read in `page-reader.ts`,** with readers that only move forward. No pattern that searches on from every tag.
-- **Staff routes use `withStaff` with one named permission,** and change things only through the `staff_…` functions in migration 0010, which check again and write the log. A new permission goes in `staff.ts` and `staff_can`. No staff answer may hold a prospect, or error text.
+- **Staff routes use `withStaff` with one named permission,** and change things only through the `staff_…` functions in migrations 0010 and 0011, which check again and write the log. A new permission goes in `staff.ts` and `staff_can`. No staff answer may hold a prospect, or error text.
 - **What a company may use is `limitsFor(tenant)`,** not `PLANS` directly.
-- **Plans change only through `set_plan`,** and invoices come from `subscription_periods`. Only staff end a suspension.
+- **Billing is prepaid:** a confirmed payment or a trial approved by staff opens an account, never an invoice or a screen. Plan and status follow from the dates in `subscriptions` and `terms` (`settle_subscription`, migration 0011); do not set them by hand. Only staff end a suspension.
+- **Money records are only added to.** Invoices, payments, refunds and credits are never edited; amounts are minor units. Payments go through `staff_record_payment`, which takes each reference once.
+- Companies that pay after the month (`subscription_periods`, `set_plan`, `arrears` invoices) stay as they were until staff move them. Nobody new starts that way.
 - No Google Maps data. Keep the OpenStreetMap credit wherever its data is shown or exported.
 - After the first deployment, never edit an applied migration; add a new one.
 - Interface text: sentence case, plain words, errors say what to do.
