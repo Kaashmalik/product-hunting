@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import { analysePage, otherPages, stripTags, tags, withoutCode, withoutComments } from '../audit';
 import { checkWebsite } from '../server/audit-run';
-import { PageTooHardError, readPage, runLimited, WORKER_LIMITS } from '../server/page-reader';
+import { PageTooHardError, READ_LIMIT_MS, readPage, runLimited, WORKER_LIMITS } from '../server/page-reader';
 import { SafeFetchError, type SafeFetch, type SafePage } from '../server/safe-fetch';
 
 /** The largest page safe-fetch accepts. */
@@ -48,15 +48,17 @@ describe('reading hostile pages', () => {
       expect([html, stripTags(html)]).toEqual([html, old.stripTags(html)]);
       expect([html, tags(html, 'a')]).toEqual([html, old.tags(html, 'a')]);
     }
-  });
+  }, 30_000);
 
   for (const [name, html] of Object.entries(HOSTILE)) {
     it(`reads a 1.5 MB page of ${name} quickly`, () => {
-      const started = performance.now();
+      const started = process.cpuUsage();
       analysePage(input(html));
       otherPages(html, 'https://acme.com/');
       // About ten times what this takes, so a slow computer passes and quadratic work never does.
-      expect(performance.now() - started).toBeLessThan(2_000);
+      // Processor time, so that other programs on the computer do not count.
+      const { user, system } = process.cpuUsage(started);
+      expect((user + system) / 1000).toBeLessThan(2_000);
     });
   }
 });
@@ -70,6 +72,11 @@ describe('the reading limit', () => {
     expect(await readPage({ kind: 'findings', input: input(html) })).toEqual(analysePage(input(html)));
     expect(await readPage({ kind: 'links', html, home: 'https://acme.com/' })).toEqual(['https://acme.com/contact']);
   });
+
+  it('waits for a thread that a busy server holds up', async () => {
+    const late = new Worker("const { parentPort: p } = require('node:worker_threads'); p.on('message', () => setTimeout(() => p.postMessage('read'), 4000))", { eval: true });
+    await expect(runLimited(late, {}, READ_LIMIT_MS)).resolves.toBe('read');
+  }, 20_000);
 
   it('really stops work that never ends, and the app stays responsive meanwhile', async () => {
     const worker = stuck(`/^(a+)+$/.test('a'.repeat(60) + '!')`);

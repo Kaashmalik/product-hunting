@@ -8,8 +8,12 @@ import type { Finding, PageInput } from '@/lib/audit';
  */
 export type PageTask = { kind: 'findings'; input: PageInput } | { kind: 'links'; html: string; home: string };
 
-/** Several times what the largest accepted pages need. */
-export const READ_LIMIT_MS = 2_500;
+/**
+ * The largest accepted pages need under half a second of work. The rest is for a busy server, where
+ * starting the thread and waiting for its turn count too. Two readings and 25 s of requests must
+ * stay under the 60 s a route may run.
+ */
+export const READ_LIMIT_MS = 8_000;
 export const WORKER_LIMITS = { maxOldGenerationSizeMb: 192, maxYoungGenerationSizeMb: 32 };
 
 export class PageTooHardError extends Error {

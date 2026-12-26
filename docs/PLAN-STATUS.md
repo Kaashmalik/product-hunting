@@ -12,7 +12,7 @@ Compared with the plan documents (requirements FR01 to FR22, tests T01 to T18) o
 | FR04 Search | Built | Country, city, trade, word in the name, limit. OpenStreetMap is the only source and is free, so there is no cost estimate |
 | FR05 Runs | Built | Progress, partly finished, stop, try the failed ones again. No spend per run: checks and searches cost nothing per use |
 | FR06 Company detail | Built | Edit, source, age of the check, missing values, merge |
-| FR07 Website check | Built | Home page and up to two more, robots.txt obeyed, pages listed. A check ends within 30 seconds, and reading a page has its own time and memory limit. **Not measured:** Lighthouse, screenshots, anything that needs a browser |
+| FR07 Website check | Built | Home page and up to two more, robots.txt obeyed, pages listed. A check ends within 45 seconds, and reading a page has its own time and memory limit. **Not measured:** Lighthouse, screenshots, anything that needs a browser |
 | FR08 Score | Built | Parts, weights, unknowns, version, confidence. Weights are 60/20/20, not the plan's |
 | FR09 Prospect list | Built | Search, filters, saved views, tags, owner, selection, export. Businesses that asked not to be contacted are marked in the export, without contact details |
 | FR10 Notes, tasks, decisions | Built | Opening a decision again needs a reason |
