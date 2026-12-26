@@ -1,6 +1,8 @@
 # Running it day to day
 
-Staff commands use `PLATFORM_ADMIN_SECRET`. Run them from a trusted computer.
+Staff commands use `PLATFORM_ADMIN_SECRET`. Run them from a trusted computer. Every change needs `by`, your name; it goes to the staff log (`audit_log` rows without a company) with the reason. The company sees only that MTK support did it.
+
+**This is a stopgap, not staff accounts.** Everyone shares one secret, so the name is only what was typed. After 10 wrong tries a network waits 15 minutes. Give the secret to as few people as possible, and replace it in Vercel when one of them leaves or every three months.
 
 ```bash
 BASE=https://YOUR-DOMAIN; AUTH="Authorization: Bearer $PLATFORM_ADMIN_SECRET"
@@ -8,29 +10,32 @@ BASE=https://YOUR-DOMAIN; AUTH="Authorization: Bearer $PLATFORM_ADMIN_SECRET"
 # Companies and unpaid invoices
 curl -H "$AUTH" $BASE/api/platform/companies
 
-# Start a paid plan: starter, growth or agency. Status: active, past_due or cancelled.
-curl -X PATCH -H "$AUTH" -d '{"tenantId":"ID","plan":"starter","status":"active"}' $BASE/api/platform/companies
+# Start or change a paid plan from today: starter, growth or agency. Status: active, suspended or cancelled.
+# Days already used are billed at the plan and price of that day. "suspended" needs a reason.
+curl -X PATCH -H "$AUTH" -d '{"tenantId":"ID","plan":"starter","status":"active","by":"NAME"}' $BASE/api/platform/companies
 
 # A payment arrived (or use "void")
-curl -X PATCH -H "$AUTH" -d '{"id":"INVOICE_ID","action":"mark_paid","reference":"Bank 1234"}' $BASE/api/platform/invoices
+curl -X PATCH -H "$AUTH" -d '{"id":"INVOICE_ID","action":"mark_paid","reference":"Bank 1234","by":"NAME"}' $BASE/api/platform/invoices
 
 # Queue, errors, AI spending and totals per company
 curl -H "$AUTH" $BASE/api/platform/health
 
 # Stop one kind of work for every company: search, checks, ai, crm or concepts. Queued work waits.
-curl -X PATCH -H "$AUTH" -d '{"name":"ai","paused":true,"reason":"Too many errors"}' $BASE/api/platform/switches
+curl -X PATCH -H "$AUTH" -d '{"name":"ai","paused":true,"reason":"Too many errors","by":"NAME"}' $BASE/api/platform/switches
 
 # An owner forgot their password: a link that works once, for 24 hours.
 # Confirm who is asking first. "clearTwoStep":true also removes a lost authenticator.
-curl -X POST -H "$AUTH" -d '{"tenantId":"ID"}' $BASE/api/platform/companies
+curl -X POST -H "$AUTH" -d '{"tenantId":"ID","by":"NAME","reason":"Rang from the number on file"}' $BASE/api/platform/companies
 ```
 
 Owners and admins make password links for their own team under Settings.
 
-- **Billing:** each day at 02:00 UTC the app creates any missing invoice for last month. After 14 unpaid days the company is past due: new checks, drafts, sends and concept pages stop; reading and exporting continue. Paying turns it back on.
-- **Errors:** look at the `error_log` table weekly. `discover` means the map server was busy; `ai draft` means Anthropic did not answer.
-- **Stuck work:** failed jobs are tried 5 times over about 15 minutes. If "Checking websites" never falls, look at the Vercel cron log.
-- **Removal requests from a business:** reject the prospect with "Asked not to be contacted" to keep it from being used again, or delete it if they ask for deletion.
+- **Billing:** each day at 02:00 UTC the app creates any missing invoice for last month. After 14 unpaid days the company is past due: new checks, drafts, sends and concept pages stop; reading and exporting continue. Paying turns it back on. A company that changed or cancelled its plan is still billed for the days it used. Invoices cannot be edited: void a wrong one with a reason.
+- **Suspending:** stops new work, queued work and concept pages, and stops billing from that day. Nothing automatic ends it; set `active` again. Reading and exporting continue.
+- **Prices** in `src/lib/plans.ts` apply to plans that start later. A company keeps the price it started with.
+- **Errors:** look at the `error_log` table weekly. `discover` means the map server was busy; `ai draft` means Anthropic did not answer; `secret` means someone is guessing a staff or cron secret.
+- **Stuck work:** failed jobs are tried 5 times over about 15 minutes. Work that ends its worker is picked up again after 5 minutes, and after the fifth time marked failed with a `job` row in `error_log`; people can try it again from the app. If "Checking websites" never falls, look at the Vercel cron log.
+- **Removal requests from a business:** reject the prospect with "Asked not to be contacted" to keep it from being used again. Other records with the same phone, email, website or name and city close too. Exports keep the row, marked, without contact details. Or delete it if they ask for deletion.
 - **Health:** `stuck` should be 0 and `oldestWaitingMinutes` under 5. If not, look at the Vercel cron log.
 - **Repeating searches** are queued by the daily job, 30 seconds apart. Use your own `OVERPASS_URL` before many companies use them.
 - **Licensed lists** with a last day: the daily job deletes their prospects the day after, and writes it in the activity log.

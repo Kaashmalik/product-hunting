@@ -21,7 +21,7 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | --- | --- |
 | `npm run typecheck`, `npm run lint` | types and style |
 | `npm test` | rules: phones, imports, website findings, scores, AI draft checks, proposals, invoices |
-| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, proposals, repeating searches, CRM events, concept pages and billing work. Uses an in-memory database and stand-in AI and map servers, so it costs nothing |
+| `npm run build && npm run test:app` | the built app over HTTP with two companies: neither sees the other's data; checks, reviews, sends, drafts, proposals, repeating searches, CRM events, concept pages and billing work. Hostile websites, killed workers, people who asked not to be contacted and guessed secrets are covered too. Uses an in-memory database and stand-in AI and map servers, so it costs nothing |
 
 ## Where things are
 
@@ -31,6 +31,7 @@ If a migration that already ran is edited before the first deployment, stop `dev
 | `src/lib/audit.ts`, `score.ts` | website findings and the score. Rules only, no AI |
 | `src/lib/draft.ts`, `server/ai.ts` | AI drafts, the evidence check, spending limits |
 | `src/lib/server/safe-fetch.ts` | the only way to open an address someone else chose |
+| `src/lib/server/page-reader.ts` | reads a fetched page in a thread that can be stopped |
 | `src/lib/server/jobs.ts`, `sweeps.ts` | background queue in Postgres, daily work |
 | `src/lib/proposal.ts` | proposal lines and agreed prices |
 | `src/lib/server/switches.ts` | staff switches that pause one kind of work |
