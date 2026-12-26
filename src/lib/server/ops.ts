@@ -7,7 +7,7 @@ import { dbConfigured, systemDb, tenantDb } from '@/lib/server/db';
  * must never block the action it describes. Never pass secret values here.
  */
 
-export type Actor = string; // member id or 'system'
+export type Actor = string; // member id, 'system' or 'staff'
 
 export async function audit(tenantId: string | null, actor: Actor, action: string, target?: string, detail?: Record<string, unknown>): Promise<void> {
   if (!dbConfigured()) return;
@@ -18,6 +18,15 @@ export async function audit(tenantId: string | null, actor: Actor, action: strin
   } catch (error) {
     console.error('audit: could not record entry', error instanceof Error ? error.message : error);
   }
+}
+
+/**
+ * A staff action. The company sees that MTK support did it; who and why stay in the staff log
+ * (rows without a company). The name is what the caller typed: the shared secret cannot prove it.
+ */
+export async function auditStaff(req: Request, by: string, companyId: string | null, action: string, target?: string, detail: Record<string, unknown> = {}, reason?: string | null): Promise<void> {
+  await audit(null, 'staff', action, target, { ...detail, by, ...(reason ? { reason } : {}), ...(companyId ? { company: companyId } : {}), network: clientIp(req) });
+  if (companyId) await audit(companyId, 'staff', action, target, detail);
 }
 
 /** Records an error for the ops view and the daily alert. Message only, no payloads. */
@@ -46,9 +55,26 @@ function memoryHit(key: string, windowMs: number, max: number): boolean {
   return entry.count > max;
 }
 
+const hashKey = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 40);
+
+/** Whether `key` is already over `max`, without counting a hit. */
+export async function limitReached(key: string, max: number): Promise<boolean> {
+  const hashed = hashKey(key);
+  if (dbConfigured()) {
+    try {
+      const row = await systemDb.one<{ count: number; reset_at: string }>('rate_limits', { key: `eq.${hashed}`, select: 'count,reset_at' });
+      return Boolean(row && row.count > max && Date.parse(row.reset_at) > Date.now());
+    } catch (error) {
+      console.error('rate-limit: database unavailable, using memory', error instanceof Error ? error.message : error);
+    }
+  }
+  const entry = memory.get(hashed);
+  return Boolean(entry && entry.count > max && entry.resetAt > Date.now());
+}
+
 /** Records one hit and returns true when `key` is over `max` in the window. Keys are hashed. */
 export async function rateLimited(key: string, windowMs: number, max: number): Promise<boolean> {
-  const hashed = createHash('sha256').update(key).digest('hex').slice(0, 40);
+  const hashed = hashKey(key);
   if (dbConfigured()) {
     try {
       return await systemDb.rpc<boolean>('rate_limit_hit', { p_key: hashed, p_window_seconds: Math.ceil(windowMs / 1000), p_max: max });

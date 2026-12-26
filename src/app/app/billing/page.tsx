@@ -1,10 +1,10 @@
 import { Card, Chip, PageHeader, UsageBar } from '@/components/ui';
-import { currencyFor, formatMoney, INVOICE_DUE_DAYS, PLANS } from '@/lib/plans';
+import { currencyFor, formatMoney, INVOICE_DUE_DAYS, planWorks, PLANS, type Currency } from '@/lib/plans';
 import { tenantDb } from '@/lib/server/db';
 import { requirePageSession } from '@/lib/server/session';
 import type { InvoiceRow } from '@/lib/types';
 
-const STATUS = { pilot: 'Pilot', active: 'Active', past_due: 'Payment overdue', cancelled: 'Closed' } as const;
+const STATUS = { pilot: 'Pilot', active: 'Active', past_due: 'Payment overdue', suspended: 'Paused by MTK', cancelled: 'Closed' } as const;
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Plan, this month's use and invoices. Payment is by bank or wallet transfer; MTK marks it paid. */
@@ -13,14 +13,17 @@ export default async function BillingPage() {
   const db = tenantDb(s.tenantId);
   const now = new Date();
   const month = `gte.${new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()}`;
-  const [checks, runs, seats, invoices] = await Promise.all([
+  const [checks, runs, seats, invoices, agreed] = await Promise.all([
     db.count('audits', { created_at: month, status: 'neq.cancelled' }),
     db.selectAll<{ status: string; cost_micros: number }>('ai_runs', { created_at: month, select: 'id,status,cost_micros' }),
     db.count('members', { active: 'eq.true' }),
     db.select<InvoiceRow>('invoices', { order: 'period_start.desc', limit: 24 }),
+    db.one<{ price: number; currency: Currency }>('subscription_periods', { ended_on: 'is.null', select: 'price,currency' }),
   ]);
   const plan = PLANS[s.tenant.plan];
-  const currency = currencyFor(s.tenant.country);
+  // What was agreed when the plan started, not today's price list.
+  const currency = agreed?.currency ?? currencyFor(s.tenant.country);
+  const price = Number(agreed?.price ?? plan.price[currency]);
   const spent = runs.reduce((n, r) => n + Number(r.cost_micros), 0) / 1_000_000;
   const howToPay = (process.env.PAYMENT_INSTRUCTIONS || '').trim();
   const drafts = runs.filter((r) => r.status !== 'failed').length;
@@ -33,8 +36,8 @@ export default async function BillingPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
       <PageHeader title="Billing" description="Your plan, what you used this month, and your invoices." />
-      <Card title={`${plan.name} plan`} actions={<Chip tone={s.tenant.plan_status === 'past_due' || s.tenant.plan_status === 'cancelled' ? 'attention' : 'brand'}>{STATUS[s.tenant.plan_status]}</Chip>}>
-        <p className="text-sm text-fg-muted">{plan.price[currency] ? `${formatMoney(plan.price[currency], currency)} a month. To change your plan, contact MTK.` : 'Free during the pilot. We will agree a plan with you before anything is charged.'}</p>
+      <Card title={`${plan.name} plan`} actions={<Chip tone={planWorks(s.tenant.plan_status) ? 'brand' : 'attention'}>{STATUS[s.tenant.plan_status]}</Chip>}>
+        <p className="text-sm text-fg-muted">{price ? `${formatMoney(price, currency)} a month. To change your plan, contact MTK.` : 'Free during the pilot. We will agree a plan with you before anything is charged.'}</p>
         <div className="mt-5 grid gap-x-8 gap-y-5 sm:grid-cols-2">
           {use.map((u) => (
             <UsageBar key={u.label} {...u} />

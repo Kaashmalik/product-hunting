@@ -219,7 +219,7 @@ await withApp('accounts', {}, async ({ db, client, check }) => {
 
   await check('the public database roles can read nothing', async () => {
     const tables = (await db.query("select tablename t, rowsecurity r from pg_tables where schemaname = 'public'")).rows;
-    assert.equal(tables.length, 28);
+    assert.equal(tables.length, 29);
     for (const { t, r } of tables) {
       assert.equal(r, true, `${t} has no row security`);
       for (const role of ['anon', 'authenticated']) {

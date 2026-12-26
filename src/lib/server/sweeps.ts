@@ -1,4 +1,4 @@
-import { buildInvoice, currencyFor, isOverdue, planWorks, previousMonth } from '@/lib/plans';
+import { buildInvoice, isOverdue, planWorks, previousMonth, type Currency, type PlanPeriod } from '@/lib/plans';
 import type { SavedSearch } from '@/lib/runs';
 import type { Tenant } from '@/lib/types';
 import { systemDb, tenantDb } from '@/lib/server/db';
@@ -7,32 +7,35 @@ import { audit, logError } from '@/lib/server/ops';
 /** Daily work across companies (cron has no session); writes go through tenantDb. Adapted from MTK Tijarat. */
 const DAY = 86_400_000;
 
-/** Last month's invoice for each company on a paid plan, once per company and month. */
+/** Last month's invoice for each company that had a paid plan in it, whatever its plan is now. Once per company and month. */
 export async function monthlyInvoices(now = Date.now()): Promise<number> {
   const period = previousMonth(now);
   const taxBps = Number.parseInt(process.env.SALES_TAX_BPS ?? '0', 10) || 0;
   let created = 0;
-  for (const t of await systemDb.selectAll<Tenant>('tenants', { active_since: 'not.is.null', plan_status: 'in.(active,past_due)' })) {
+  const byCompany = new Map<string, (PlanPeriod & { currency: Currency })[]>();
+  for (const p of await systemDb.selectAll<PlanPeriod & { tenant_id: string; currency: Currency }>('subscription_periods', { started_on: `lt.${period.end}`, or: `(ended_on.is.null,ended_on.gt.${period.start})` })) byCompany.set(p.tenant_id, [...(byCompany.get(p.tenant_id) ?? []), p]);
+  for (const [id, periods] of byCompany) {
     try {
-      const currency = currencyFor(t.country);
-      const invoice = buildInvoice(t.plan, currency, t.active_since!, period, currency === 'PKR' ? taxBps : 0);
+      // A company keeps its first currency (see the staff route), so one month never mixes two.
+      const { currency } = periods[0];
+      const invoice = buildInvoice(periods, period, currency === 'PKR' ? taxBps : 0);
       if (!invoice) continue;
-      const rows = await tenantDb(t.id).insert(
+      const rows = await tenantDb(id).insert(
         'invoices',
-        { number: `MP-${period.start.slice(0, 7)}-${t.id.slice(0, 8).toUpperCase()}`, period_start: period.start, period_end: period.end, currency, ...invoice },
+        { number: `MP-${period.start.slice(0, 7)}-${id.slice(0, 8).toUpperCase()}`, period_start: period.start, period_end: period.end, currency, ...invoice },
         { onConflict: 'tenant_id,period_start', ignoreDuplicates: true },
       );
       if (!rows.length) continue;
       created += 1;
-      await audit(t.id, 'system', 'invoice.created', undefined, { period: period.start, total: invoice.total });
+      await audit(id, 'system', 'invoice.created', undefined, { period: period.start, total: invoice.total });
     } catch (error) {
-      await logError('invoice', error, t.id);
+      await logError('invoice', error, id);
     }
   }
   return created;
 }
 
-/** An unpaid invoice past its due date makes a company past due; paying everything makes it active again. */
+/** An unpaid invoice past its due date makes a company past due; paying everything makes it active again. A suspension is not touched. */
 export async function planStatuses(now = Date.now()): Promise<number> {
   const [tenants, open] = await Promise.all([
     systemDb.selectAll<Tenant>('tenants', { plan_status: 'in.(active,past_due)' }),
@@ -43,7 +46,8 @@ export async function planStatuses(now = Date.now()): Promise<number> {
   for (const t of tenants) {
     const next = late.has(t.id) ? 'past_due' : 'active';
     if (next === t.plan_status) continue;
-    await systemDb.update('tenants', { id: `eq.${t.id}` }, { plan_status: next });
+    // Only if nobody changed it since it was read, for example a member of staff.
+    if (!(await systemDb.update('tenants', { id: `eq.${t.id}`, plan_status: `eq.${t.plan_status}` }, { plan_status: next })).length) continue;
     await audit(t.id, 'system', `plan.${next}`);
     changed += 1;
   }

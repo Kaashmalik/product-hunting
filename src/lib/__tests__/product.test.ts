@@ -6,7 +6,7 @@ import { csvLine } from '../csv';
 import { draftProblem, type Draft } from '../draft';
 import { MARKETS, tradeById, tradeOf, TRADES } from '../markets';
 import { funnel, reviewQuality } from '../pilot';
-import { buildInvoice, isOverdue, previousMonth } from '../plans';
+import { buildInvoice, isOverdue, previousMonth, type PlanId } from '../plans';
 import { parseProspects } from '../prospect-import';
 import { scoreProspect } from '../score';
 import { checkWebsite } from '../server/audit-run';
@@ -201,11 +201,24 @@ describe('plans and results', () => {
   const nov = { start: '2026-11-01', end: '2026-12-01' };
   it('bills the past month, by the day when it started mid-month', () => {
     expect(previousMonth(Date.parse('2027-01-01T02:00:00Z'))).toEqual({ start: '2026-12-01', end: '2027-01-01' });
-    expect(buildInvoice('starter', 'USD', '2026-01-01', nov)?.total).toBe(2900);
-    expect(buildInvoice('starter', 'USD', '2026-11-16', nov)?.total).toBe(1450);
-    expect(buildInvoice('starter', 'PKR', '2026-01-01', nov, 1600)?.total).toBe(799900 + 127984);
-    expect(buildInvoice('starter', 'USD', '2026-12-01', nov)).toBeNull();
-    expect(buildInvoice('pilot', 'USD', '2026-01-01', nov)).toBeNull();
+    const had = (started_on: string, ended_on: string | null = null, plan: PlanId = 'starter', price = 2900) => ({ plan, price, started_on, ended_on });
+    const sum = (...periods: ReturnType<typeof had>[]) => buildInvoice(periods, nov)?.total;
+    expect(sum(had('2026-01-01'))).toBe(2900);
+    expect(sum(had('2026-11-16'))).toBe(1450);
+    expect(buildInvoice([had('2026-01-01', null, 'starter', 799900)], nov, 1600)?.total).toBe(799900 + 127984);
+    expect(buildInvoice([had('2026-12-01')], nov)).toBeNull();
+    expect(buildInvoice([], nov)).toBeNull();
+    // Stopped on the first, a middle and the last day; that day is not billed.
+    expect(sum(had('2026-01-01', '2026-11-01'))).toBeUndefined();
+    expect(sum(had('2026-01-01', '2026-11-16'))).toBe(1450);
+    expect(sum(had('2026-01-01', '2026-11-30'))).toBe(Math.round((2900 * 29) / 30));
+    expect(sum(had('2026-01-01', '2026-12-01'))).toBe(2900);
+    // Growth for 15 days, then Starter, whatever order the rows come in and at the price agreed then.
+    const both = [had('2026-11-16', null), had('2026-01-01', '2026-11-16', 'growth', 7900)];
+    expect(buildInvoice(both, nov)?.lines.map((l) => [l.label, l.amount])).toEqual([['Growth plan, 15 of 30 days', 3950], ['Starter plan, 15 of 30 days', 1450]]);
+    expect(sum(had('2026-01-01', null, 'starter', 2500))).toBe(2500);
+    // Changed and changed back on one day, and a break in between.
+    expect(sum(had('2026-01-01', '2026-11-11'), had('2026-11-11', '2026-11-11', 'agency', 19900), had('2026-11-21'))).toBe(967 + 967);
     expect(isOverdue('2026-12-01T00:00:00Z', Date.parse('2026-12-15T00:00:00Z'))).toBe(true);
   });
   it('measures agreement per market from the newest decision', () => {

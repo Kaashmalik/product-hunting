@@ -1,16 +1,17 @@
-import { PLAN_IDS } from '@/lib/plans';
-import { bearerOk, fail, json, readJson } from '@/lib/server/api';
+import { currencyFor, PLAN_IDS, PLANS, type Currency } from '@/lib/plans';
+import { bearerProblem, fail, json, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
-import { audit } from '@/lib/server/ops';
+import { auditStaff } from '@/lib/server/ops';
 import { passwordResetLink } from '@/lib/server/reset';
 import type { Tenant } from '@/lib/types';
-import { oneOf, uuid } from '@/lib/validate';
+import { oneOf, text, uuid } from '@/lib/validate';
 
 /** MTK staff only, with PLATFORM_ADMIN_SECRET. See docs/OPERATIONS.md. */
-const denied = () => fail('Not allowed.', 401);
+const NAME_NEEDED = 'Send by: your name. It is kept in the staff log.';
 
 export async function GET(req: Request) {
-  if (!bearerOk(req, 'PLATFORM_ADMIN_SECRET')) return denied();
+  const denied = await bearerProblem(req, 'PLATFORM_ADMIN_SECRET');
+  if (denied) return denied;
   const [companies, invoices] = await Promise.all([
     systemDb.selectAll<Tenant>('tenants', { select: 'id,name,country,plan,plan_status,active_since,created_at' }),
     systemDb.selectAll('invoices', { status: 'eq.open', select: 'id,tenant_id,number,currency,total,created_at' }),
@@ -18,34 +19,47 @@ export async function GET(req: Request) {
   return json({ companies, openInvoices: invoices });
 }
 
-/** Sets a company's plan and status. Billing starts the day a paid plan first becomes active. */
+/** Sets a company's plan and status from today. Days already used keep the plan and price they had. */
 export async function PATCH(req: Request) {
-  if (!bearerOk(req, 'PLATFORM_ADMIN_SECRET')) return denied();
+  const denied = await bearerProblem(req, 'PLATFORM_ADMIN_SECRET');
+  if (denied) return denied;
   const body = await readJson(req);
   const id = uuid(body.tenantId);
   const plan = oneOf(body.plan, PLAN_IDS);
-  const status = oneOf(body.status, ['pilot', 'active', 'past_due', 'cancelled'] as const);
+  if (body.status === 'past_due') return fail('Past due is set by unpaid invoices. To stop a company, use status "suspended".');
+  const status = oneOf(body.status, ['pilot', 'active', 'suspended', 'cancelled'] as const);
+  const by = text(body.by, 80, 2);
+  const reason = text(body.reason, 300, 3);
   if (!id || !plan || !status) return fail('Send tenantId, plan and status.');
-  if ((plan === 'pilot') !== (status === 'pilot') && status !== 'cancelled') return fail('Use status "pilot" with the pilot plan only.');
+  if ((plan === 'pilot') !== (status === 'pilot') && status !== 'cancelled' && status !== 'suspended') return fail('Use status "pilot" with the pilot plan only.');
+  if (!by) return fail(NAME_NEEDED);
+  if (status === 'suspended' && !reason) return fail('Send a reason for the suspension. It is kept in the staff log.');
   const tenant = await systemDb.one<Tenant>('tenants', { id: `eq.${id}` });
   if (!tenant) return fail('Company not found.', 404);
-  const active_since = plan === 'pilot' ? null : status === 'active' && (!tenant.active_since || tenant.plan_status === 'cancelled') ? new Date().toISOString().slice(0, 10) : tenant.active_since;
-  await systemDb.update('tenants', { id: `eq.${id}` }, { plan, plan_status: status, active_since });
-  await audit(id, 'system', 'plan.changed', undefined, { plan, status });
+  // A company that has been billed keeps its currency, so one month never mixes two.
+  const db = tenantDb(id);
+  const last = await db.one<{ currency: Currency }>('subscription_periods', { select: 'currency', order: 'started_on.desc' });
+  const currency = last?.currency ?? currencyFor(tenant.country);
+  const active_since = await db.rpc<string | null>('set_plan', { p_plan: plan, p_status: status, p_currency: currency, p_price: PLANS[plan].price[currency] });
+  await auditStaff(req, by, id, 'plan.changed', undefined, { plan, status }, reason);
   return json({ ok: true, active_since });
 }
 
 /** A new password link for a company's owner. `clearTwoStep: true` also removes a lost authenticator. Check who is asking first. */
 export async function POST(req: Request) {
-  if (!bearerOk(req, 'PLATFORM_ADMIN_SECRET')) return denied();
+  const denied = await bearerProblem(req, 'PLATFORM_ADMIN_SECRET');
+  if (denied) return denied;
   const body = await readJson(req);
   const id = uuid(body.tenantId);
+  const [by, reason] = [text(body.by, 80, 2), text(body.reason, 300, 3)];
   if (!id) return fail('Send tenantId.');
+  if (!by) return fail(NAME_NEEDED);
+  if (!reason) return fail('Send a reason: who asked, and how you checked. It is kept in the staff log.');
   const db = tenantDb(id);
   const owner = await db.one<{ id: string; email: string; role: string }>('members', { role: 'eq.owner', select: 'id,email,role' });
   if (!owner) return fail('Company not found.', 404);
   if (body.clearTwoStep === true) await db.update('members', { id: `eq.${owner.id}` }, { totp_secret_enc: null });
   const link = await passwordResetLink(id, owner, null, new URL(req.url).origin);
-  await audit(id, 'system', 'member.password_link_created', owner.id, { clearedTwoStep: body.clearTwoStep === true });
+  await auditStaff(req, by, id, 'member.password_link_created', owner.id, { clearedTwoStep: body.clearTwoStep === true }, reason);
   return json({ link });
 }

@@ -1,4 +1,4 @@
-import { bearerOk, fail, json } from '@/lib/server/api';
+import { bearerProblem, json } from '@/lib/server/api';
 import { logError } from '@/lib/server/ops';
 import { dueSearches, expiredLists, monthlyInvoices, planStatuses, retention } from '@/lib/server/sweeps';
 
@@ -6,7 +6,8 @@ export const maxDuration = 60;
 
 /** Once a day (vercel.json): invoices, overdue plans, repeating searches and clearing old records. One failing step does not stop the others. */
 export async function GET(req: Request) {
-  if (!bearerOk(req, 'CRON_SECRET')) return fail('Not allowed.', 401);
+  const denied = await bearerProblem(req, 'CRON_SECRET');
+  if (denied) return denied;
   const failed: string[] = [];
   const step = async <T>(name: string, run: () => Promise<T>) =>
     run().catch(async (error) => {

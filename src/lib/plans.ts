@@ -4,7 +4,7 @@
  */
 export const PLAN_IDS = ['pilot', 'starter', 'growth', 'agency'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
-export type PlanStatus = 'pilot' | 'active' | 'past_due' | 'cancelled';
+export type PlanStatus = 'pilot' | 'active' | 'past_due' | 'suspended' | 'cancelled';
 export type Currency = 'PKR' | 'USD';
 export type Plan = { name: string; price: Record<Currency, number>; audits: number; drafts: number; seats: number };
 
@@ -15,7 +15,7 @@ export const PLANS: Record<PlanId, Plan> = {
   agency: { name: 'Agency', price: { PKR: 54_999_00, USD: 199_00 }, audits: 10_000, drafts: 600, seats: 25 },
 };
 
-/** A late or cancelled account keeps reading and exporting; new checks, drafts and sends wait. */
+/** A late, suspended or cancelled account keeps reading and exporting; new checks, drafts and sends wait. */
 export const planWorks = (status: PlanStatus) => status === 'pilot' || status === 'active';
 export const currencyFor = (country: string): Currency => (country === 'PK' ? 'PKR' : 'USD');
 
@@ -31,16 +31,24 @@ export function previousMonth(now: number): Period {
   return { start: iso(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)), end: iso(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)) };
 }
 
-/** The bill for one month: the part of the month the plan was active, then sales tax (basis points) if set. null when nothing is owed. */
-export function buildInvoice(plan: PlanId, currency: Currency, activeSince: string, period: Period, taxBps = 0): { lines: InvoiceLine[]; total: number } | null {
-  const price = PLANS[plan].price[currency];
-  if (!price || activeSince >= period.end) return null;
+/** One stretch on a paid plan at the price agreed then. `ended_on` is the first day without it. */
+export type PlanPeriod = { plan: PlanId; price: number; started_on: string; ended_on: string | null };
+
+/** The bill for one month: every plan the company had in it, by the day, then sales tax (basis points) if set. null when nothing is owed. */
+export function buildInvoice(periods: PlanPeriod[], period: Period, taxBps = 0): { lines: InvoiceLine[]; total: number } | null {
   const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
   const all = days(period.start, period.end);
-  const from = activeSince > period.start ? activeSince : period.start;
-  const used = days(from, period.end);
-  const amount = Math.round((price * used) / all);
-  const lines = [{ label: `${PLANS[plan].name} plan${used < all ? `, ${used} of ${all} days` : ''}`, amount }];
+  const lines = [...periods]
+    .sort((a, b) => a.started_on.localeCompare(b.started_on))
+    .flatMap((p) => {
+      const from = p.started_on > period.start ? p.started_on : period.start;
+      const to = p.ended_on && p.ended_on < period.end ? p.ended_on : period.end;
+      if (from >= to) return [];
+      const used = days(from, to);
+      return [{ label: `${PLANS[p.plan].name} plan${used < all ? `, ${used} of ${all} days` : ''}`, amount: Math.round((p.price * used) / all) }];
+    });
+  const amount = lines.reduce((sum, l) => sum + l.amount, 0);
+  if (!amount) return null;
   const tax = Math.round((amount * Math.max(0, taxBps)) / 10_000);
   if (tax) lines.push({ label: `Sales tax (${taxBps / 100}%)`, amount: tax });
   return { lines, total: amount + tax };

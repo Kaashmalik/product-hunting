@@ -16,7 +16,7 @@ export default async function AuditPage() {
   const db = tenantDb(s.tenantId);
   const [rows, members] = await Promise.all([db.select<Row>('audit_log', { order: 'at.desc', limit: 300 }), db.select<{ id: string; name: string }>('members', { select: 'id,name' })]);
   const names = new Map(members.map((m) => [m.id, m.name]));
-  const who = (actor: string) => (actor === 'system' ? 'System' : (names.get(actor) ?? 'Former member'));
+  const who = (actor: string) => (actor === 'system' ? 'System' : actor === 'staff' ? 'MTK support' : (names.get(actor) ?? 'Former member'));
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
       <PageHeader title="Activity log" description="The last 300 actions in your workspace." />

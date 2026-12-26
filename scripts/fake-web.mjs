@@ -11,7 +11,7 @@ const { request } = http;
 dns.resolve4 = async () => ['93.184.216.34'];
 http.request = (url, options, done) => {
   if (!(url instanceof URL)) return request(url, options, done);
-  const { lookup: _pinned, ...rest } = options;
+  const rest = { ...options, lookup: undefined };
   return request({ ...rest, host: '127.0.0.1', port, path: url.pathname + url.search, headers: { ...rest.headers, host: url.host } }, done);
 };
 // Nothing answers https here, so the app falls back to http as it does for a real site without it.

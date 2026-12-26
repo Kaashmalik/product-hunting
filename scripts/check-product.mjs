@@ -33,11 +33,11 @@ const until = async (what, fn) => {
   throw new Error(`Timed out: ${what}`);
 };
 const CRON = { authorization: 'Bearer cron-secret-for-checks' };
-const STAFF = { authorization: 'Bearer staff-secret-for-checks' };
+const STAFF = { authorization: 'Bearer staff-secret-for-checks-0123456789' };
 
 await withApp(
   'product',
-  { ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${ai.address().port}`, CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: 'staff-secret-for-checks' },
+  { ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${ai.address().port}`, CRON_SECRET: 'cron-secret-for-checks', PLATFORM_ADMIN_SECRET: 'staff-secret-for-checks-0123456789' },
   async ({ db, client, check }) => {
     const [a, b, staff] = [client(), client(), client()];
     expectStatus(await signup(a, 'Alpha', 'alpha@example.com'), 200);
@@ -208,10 +208,10 @@ await withApp(
     });
 
     await check('staff set plans; invoices are made once; late payment pauses new work only', async () => {
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active' }), 401);
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active' }, { authorization: CRON.authorization }), 401);
-      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active' }, STAFF), 200);
-      await db.query("update tenants set active_since = '2020-01-01' where id = $1", [alpha]);
+      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }), 401);
+      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }, { authorization: CRON.authorization }), 401);
+      expectStatus(await staff('PATCH', '/api/platform/companies', { tenantId: alpha, plan: 'starter', status: 'active', by: 'Test Person' }, STAFF), 200);
+      await db.query("update subscription_periods set started_on = '2020-01-01' where tenant_id = $1", [alpha]);
       for (const invoices of [1, 0]) {
         const res = await staff('GET', '/api/cron/daily', undefined, CRON);
         expectStatus(res, 200);
@@ -226,7 +226,7 @@ await withApp(
       expectStatus(await a('POST', '/api/app/audits', { ids: [acme.id] }), 402);
       expectStatus(await write(), 402);
       expectStatus(await a('GET', '/api/app/export'), 200);
-      expectStatus(await staff('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 123' }, STAFF), 200);
+      expectStatus(await staff('PATCH', '/api/platform/invoices', { id: invoice.id, action: 'mark_paid', reference: 'Bank 123', by: 'Test Person' }, STAFF), 200);
       expectStatus(await a('POST', '/api/app/audits', { ids: [acme.id] }), 200);
       await until('last check', async () => (await a('GET', '/api/app/audits')).body.waiting === 0);
     });
