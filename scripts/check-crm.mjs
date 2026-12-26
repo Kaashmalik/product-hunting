@@ -96,6 +96,11 @@ await withApp('crm', { ...web, CRON_SECRET: 'cron-secret-for-checks', MTK_CRM_SE
   let connection;
   let beta;
   const waiting = async () => (await db.query('select count(*)::int n from crm_notices where sent_at is null')).rows[0].n;
+  /** The delivery says "try again" a moment before its job is back in the queue. */
+  const tryAgain = async () => {
+    await until('back in the queue', async () => (await db.query("update jobs set run_at = now() where kind = 'delivery' and status = 'pending' and attempts > 0 returning id")).rows.length > 0);
+    await minute();
+  };
   const event = (prospectId, { id = connection, secret = key.secret, over = {} } = {}) => {
     const body = { event: 'do_not_contact', eventId: randomUUID(), prospectId, occurredAt: new Date().toISOString(), ...over };
     return client()('POST', `/api/crm/events/${id}`, body, { 'x-mtk-signature': signed(secret, JSON.stringify(body)) });
@@ -158,8 +163,7 @@ await withApp('crm', { ...web, CRON_SECRET: 'cron-secret-for-checks', MTK_CRM_SE
   await check('a try again asks both lists again and keeps its id', async () => {
     const first = leads().at(-1).deliveryId;
     answer = (m) => (m.type === 'lead' ? 'saved' : 'marked');
-    await db.query("update jobs set run_at = now() where status = 'pending'");
-    await minute();
+    await tryAgain();
     await settled(A.Four, 'sent');
     assert.equal(leads().at(-1).deliveryId, first);
 
@@ -170,8 +174,7 @@ await withApp('crm', { ...web, CRON_SECRET: 'cron-secret-for-checks', MTK_CRM_SE
     const before = leads().length;
     answer = (m) => (m.type === 'lead' ? 'saved' : 'marked');
     await no(A.Five);
-    await db.query("update jobs set run_at = now() where status = 'pending'");
-    await minute();
+    await tryAgain();
     assert.match((await settled(A.Five, 'failed')).message, /asked not to be contacted/);
     assert.equal(leads().length, before);
   });
@@ -188,8 +191,7 @@ await withApp('crm', { ...web, CRON_SECRET: 'cron-secret-for-checks', MTK_CRM_SE
     await until('waits', async () => /marks yet/.test((await delivery(A.Seven)).message ?? ''));
     assert.equal(leads().length, before);
     answer = (m) => (m.type === 'lead' ? 'saved' : 'marked');
-    await db.query("update jobs set run_at = now() where status = 'pending'");
-    await minute();
+    await tryAgain();
     await settled(A.Seven, 'sent');
     assert.equal(await waiting(), 0);
     assert.equal(marks().at(-1).prospectId, A.Six);
