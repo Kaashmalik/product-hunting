@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['npm run typecheck', 'npm run lint', 'npm test', 'npm audit --omit=dev --audit-level=high']
+        run: ['npm run typecheck', 'npm run lint', 'npm test', 'npm audit --audit-level=moderate']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
