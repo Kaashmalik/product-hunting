@@ -48,6 +48,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const todo = [
     s.tenant.plan_status === 'suspended' && { text: 'MTK has paused this account, so new work cannot start. Contact MTK support', href: '/app/billing', act: 'See billing', show: can(s.role, 'billing.read') },
     s.tenant.plan_status === 'past_due' && { text: 'An invoice is overdue, so new checks, drafts and sends are paused', href: '/app/billing', act: 'See billing', show: can(s.role, 'billing.read') },
+    s.tenant.plan_status === 'pending' && { text: 'New work starts when MTK has confirmed your first payment', href: '/app/billing', act: 'See billing', show: can(s.role, 'billing.read') },
+    s.tenant.plan_status === 'grace' && { text: 'Your next term is not paid yet. New work stops a week after the last one ended', href: '/app/billing', act: 'See billing', show: can(s.role, 'billing.read') },
+    s.tenant.plan_status === 'expired' && { text: 'Your subscription has ended, so new checks, drafts and sends are paused', href: '/app/billing', act: 'See billing', show: can(s.role, 'billing.read') },
     o.toReview > 0 && { text: `${count(o.toReview, 'prospect is', 'prospects are')} waiting for a decision`, href: '/app/review', act: 'Review', show: canEdit },
     late > 0 && { text: `${count(late, 'task of yours is', 'tasks of yours are')} due`, href: '/app/tasks', act: 'Open tasks', show: true },
     o.proposalsWaiting > 0 && { text: `${count(o.proposalsWaiting, 'proposal is', 'proposals are')} waiting for approval`, href: '/app/proposals', act: 'Open proposals', show: can(s.role, 'proposals.approve') },

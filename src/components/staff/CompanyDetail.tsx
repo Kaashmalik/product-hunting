@@ -1,24 +1,30 @@
 'use client';
 
-import { STATUS, type Company } from '@/components/staff/Companies';
+import { STATUS, statusOf, type Company } from '@/components/staff/Companies';
+import { amountOf, MoneyField, SubscriptionCard } from '@/components/staff/Subscription';
 import { day, LinkResult, LogList, num, usd, useAsk, useStaff, Waiting, type LogRow } from '@/components/staff/parts';
 import { api, Button, Card, Chip, Field, Input, PageHeader, Select, UsageBar } from '@/components/ui';
-import { formatMoney, limitsFor, PLAN_IDS, PLANS, type Currency, type PlanId } from '@/lib/plans';
+import { formatMoney, limitsFor, PAY_METHOD_NAMES, PAY_METHODS, PLAN_IDS, PLANS, type Currency, type InvoiceLine, type PayMethod, type PlanId, type Term } from '@/lib/plans';
 import { FEATURE_NAMES, FEATURES, staffCan, type StaffRole } from '@/lib/staff';
 
 type Period = { id: string; plan: PlanId; currency: Currency; price: number; started_on: string; ended_on: string | null };
-export type StaffInvoice = { id: string; number: string; period_start: string; period_end: string; currency: Currency; total: number; status: 'open' | 'paid' | 'void'; reference: string | null; paid_at: string | null; created_at: string };
-type Detail = { company: Company; periods: Period[]; invoices: StaffInvoice[]; log: LogRow[] | null; emailReady: boolean };
+export type StaffInvoice = { id: string; number: string; kind: 'arrears' | 'first' | 'renewal' | 'upgrade'; period_start: string | null; period_end: string | null; due_on: string | null; lines: InvoiceLine[]; currency: Currency; total: number; status: 'open' | 'paid' | 'void'; reference: string | null; paid_at: string | null; created_at: string };
+type Payment = { id: string; invoice_id: string; kind: 'payment' | 'refund'; refund_of: string | null; amount: number; currency: Currency; method: PayMethod; reference: string | null; paid_on: string };
+type Credit = { id: string; currency: Currency; amount: number; note: string; created_at: string };
+type Detail = { company: Company; periods: Period[]; invoices: StaffInvoice[]; terms: Term[]; payments: Payment[]; credits: Credit[]; log: LogRow[] | null; emailReady: boolean };
+export const INVOICE_KIND = { arrears: 'for the month', first: 'first term', renewal: 'next term', upgrade: 'upgrade' } as const;
 export const INVOICE_CHIP = { open: ['To pay', 'attention'], paid: ['Paid', 'brand'], void: ['Cancelled', 'neutral'] } as const;
 
 export default function CompanyDetail({ id, role }: { id: string; role: StaffRole }) {
   const { data, error, load } = useStaff<Detail>(`/api/platform/company?id=${id}`);
   const { setAsk, dialog } = useAsk(load);
   if (!data) return <Waiting error={error} load={load} rows={6} />;
-  const { company: c, periods, invoices, log } = data;
+  const { company: c, periods, invoices, terms, payments, credits, log } = data;
+  const afterMonth = periods.length > 0 && !c.subscription?.moved;
+  const balance = (currency: Currency) => credits.filter((x) => x.currency === currency).reduce((n, x) => n + Number(x.amount), 0);
   const limits = limitsFor(c);
   const plan = PLANS[c.plan];
-  const [label, tone] = STATUS[c.plan_status];
+  const [label, tone] = STATUS[statusOf(c)];
   const was = { plan: c.plan, status: c.plan_status };
   const change = (path: string, method: string, json: Record<string, unknown>) => api<{ link?: string; emailed?: string }>(path, { method, json: { id, ...json } });
   const stopped = c.plan_status === 'suspended';
@@ -46,10 +52,54 @@ export default function CompanyDetail({ id, role }: { id: string; role: StaffRol
   const askStop = () =>
     setAsk({
       title: stopped ? `Reactivate ${c.name}` : `Suspend ${c.name}`,
-      effect: stopped ? 'New work starts again, and waiting work continues.' : 'New checks, searches, drafts and sends stop at once, and waiting work holds. People can still sign in, read and export. Suspended days are not billed. Only staff can end this.',
+      effect: stopped ? 'New work starts again if the plan is still running, and waiting work continues.' : 'New checks, searches, drafts and sends stop at once, and waiting work holds. People can still sign in, read and export. Time already paid for runs on, and no new invoice is made meanwhile. Only staff can end this.',
       submit: stopped ? 'Reactivate' : 'Suspend',
       danger: !stopped,
       run: async (f) => void (await change('/api/platform/companies', 'PATCH', { plan: c.plan, status: stopped ? (c.plan === 'pilot' ? 'pilot' : 'active') : 'suspended', was, reason: f.reason })),
+    });
+  const canRefund = staffCan(role, 'refunds.manage');
+  const askRefund = (p: Payment, left: number) =>
+    setAsk({
+      title: 'Refund a payment',
+      effect: `Up to ${formatMoney(left, p.currency)}. Send the money first, then record it here; or keep it as credit for a later invoice. The invoice and the time paid for stay as they are. To stop the plan, end or suspend it.`,
+      submit: 'Record the refund',
+      danger: true,
+      fields: (
+        <>
+          <MoneyField name="amount" label={`Amount in ${p.currency}`} value={left} />
+          <Field label="How">
+            <Select name="method" defaultValue={p.method}>
+              {PAY_METHODS.filter((m) => p.method !== 'credit' || m === 'credit').map((m) => (
+                <option key={m} value={m}>
+                  {m === 'credit' ? 'Keep as credit' : PAY_METHOD_NAMES[m]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Reference of the transfer back" hint="Not needed for credit">
+            <Input name="reference" minLength={2} maxLength={120} autoComplete="off" />
+          </Field>
+        </>
+      ),
+      run: async (f) => void (await api('/api/platform/refunds', { method: 'POST', json: { ...f, payment: p.id, amount: amountOf(f.amount) } })),
+    });
+  const askCredit = () =>
+    setAsk({
+      title: `Give ${c.name} credit`,
+      effect: 'For example for days the app did not work. Staff can use it to pay an invoice. It is not money sent to them.',
+      submit: 'Give the credit',
+      fields: (
+        <>
+          <MoneyField name="amount" label="Amount" />
+          <Field label="Currency">
+            <Select name="currency" defaultValue={c.subscription?.currency ?? 'USD'}>
+              <option value="USD">US dollars</option>
+              <option value="PKR">Pakistani rupees</option>
+            </Select>
+          </Field>
+        </>
+      ),
+      run: async (f) => void (await api('/api/platform/refunds', { method: 'POST', json: { id, credit: amountOf(f.amount), currency: f.currency, reason: f.reason } })),
     });
   const askLimits = () =>
     setAsk({
@@ -97,7 +147,7 @@ export default function CompanyDetail({ id, role }: { id: string; role: StaffRol
         actions={
           <span className="flex flex-wrap items-center justify-end gap-2">
             <Chip tone={tone}>{label}</Chip>
-            {staffCan(role, 'plans.manage') && (
+            {staffCan(role, 'plans.manage') && afterMonth && (
               <Button size="sm" onClick={askPlan}>
                 Change the plan
               </Button>
@@ -120,6 +170,7 @@ export default function CompanyDetail({ id, role }: { id: string; role: StaffRol
         </div>
         {Object.keys(c.limits).length > 0 && <p className="mt-4 text-xs text-fg-subtle">Some limits were agreed with this company and differ from the plan.</p>}
       </Card>
+      <SubscriptionCard company={c} terms={terms} canManage={staffCan(role, 'plans.manage')} setAsk={setAsk} />
       <Card title="Features">
         <ul className="divide-y divide-line text-sm">
           {FEATURES.map((name) => {
@@ -163,7 +214,47 @@ export default function CompanyDetail({ id, role }: { id: string; role: StaffRol
         </Card>
       )}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Plans it had">
+        <Card
+          title="Payments"
+          actions={
+            canRefund && (
+              <Button size="sm" onClick={askCredit}>
+                Give credit
+              </Button>
+            )
+          }
+        >
+          {(['USD', 'PKR'] as const).filter((x) => balance(x)).map((x) => (
+            <p key={x} className="mb-2 text-sm font-medium">
+              Credit left: {formatMoney(balance(x), x)}
+            </p>
+          ))}
+          {payments.length ? (
+            <ul className="divide-y divide-line text-sm">
+              {payments.map((p) => {
+                const left = Number(p.amount) - payments.filter((x) => x.refund_of === p.id).reduce((n, x) => n + Number(x.amount), 0);
+                return (
+                  <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <span className="min-w-0 flex-1 basis-40 break-words">
+                      {p.kind === 'refund' ? `Given back, ${PAY_METHOD_NAMES[p.method].toLowerCase()}` : PAY_METHOD_NAMES[p.method]}
+                      <span className="block text-xs text-fg-subtle">{[day(p.paid_on), invoices.find((i) => i.id === p.invoice_id)?.number, p.reference].filter(Boolean).join(', ')}</span>
+                    </span>
+                    <span className="font-semibold tabular-nums">{formatMoney(p.kind === 'refund' ? -Number(p.amount) : Number(p.amount), p.currency)}</span>
+                    {canRefund && p.kind === 'payment' && left > 0 && (
+                      <Button size="sm" aria-label={`Refund ${formatMoney(left, p.currency)} of ${day(p.paid_on)}`} onClick={() => askRefund(p, left)}>
+                        Refund
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-fg-muted">None recorded.</p>
+          )}
+        </Card>
+        {periods.length > 0 && (
+        <Card title="Plans paid after the month">
           {periods.length ? (
             <ul className="divide-y divide-line text-sm">
               {periods.map((p) => (
@@ -181,12 +272,16 @@ export default function CompanyDetail({ id, role }: { id: string; role: StaffRol
             <p className="text-sm text-fg-muted">No paid plan so far.</p>
           )}
         </Card>
+        )}
         <Card title="Invoices">
           {invoices.length ? (
             <ul className="divide-y divide-line text-sm">
               {invoices.map((i) => (
                 <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                  <span className="min-w-0 flex-1 break-all">{i.number}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {i.number}, {INVOICE_KIND[i.kind]}
+                    <span className="block text-xs text-fg-subtle">{i.lines.map((l) => `${l.label}: ${formatMoney(l.amount, i.currency)}`).join(', ')}</span>
+                  </span>
                   <span className="font-semibold">{formatMoney(Number(i.total), i.currency)}</span>
                   <Chip tone={INVOICE_CHIP[i.status][1]}>{INVOICE_CHIP[i.status][0]}</Chip>
                 </li>

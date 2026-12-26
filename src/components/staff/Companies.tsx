@@ -4,14 +4,16 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { day, num, usd, useStaff, Waiting } from '@/components/staff/parts';
 import { Card, Chip, Empty, Field, Input, Select } from '@/components/ui';
-import { limitsFor, PLANS, type Limits, type PlanId, type PlanStatus } from '@/lib/plans';
+import { limitsFor, PLANS, shownStatus, type Limits, type PlanId, type PlanStatus, type Subscription } from '@/lib/plans';
 import type { Feature } from '@/lib/staff';
 
 export type Company = {
   id: string; name: string; country: string; plan: PlanId; plan_status: PlanStatus; active_since: string | null; created_at: string; limits: Partial<Limits>; require_two_step: boolean;
-  owner: { name: string; email: string; two_step: boolean } | null; off: Feature[]; seats: number; prospects: number; checksMonth: number; draftsMonth: number; aiMonthUsd: number; searchesMonth: number; sendsMonth: number; openInvoices: number;
+  owner: { name: string; email: string; two_step: boolean } | null; off: Feature[]; seats: number; prospects: number; checksMonth: number; draftsMonth: number; aiMonthUsd: number; searchesMonth: number; sendsMonth: number; openInvoices: number; subscription: Subscription | null;
 };
-export const STATUS: Record<PlanStatus, [string, 'neutral' | 'brand' | 'attention']> = { pilot: ['Pilot', 'neutral'], active: ['Active', 'brand'], past_due: ['Payment overdue', 'attention'], suspended: ['Suspended', 'attention'], cancelled: ['Closed', 'neutral'] };
+type Shown = ReturnType<typeof shownStatus>;
+export const statusOf = (c: Company): Shown => shownStatus(c.plan_status, c.subscription, new Date().toISOString().slice(0, 10));
+export const STATUS: Record<Shown, [string, 'neutral' | 'brand' | 'attention']> = { pilot: ['Pilot', 'neutral'], pending: ['Waiting for payment', 'attention'], trial: ['Trial', 'neutral'], active: ['Active', 'brand'], expiring: ['Expiring', 'attention'], ending: ['Will not renew', 'attention'], grace: ['Renewal due', 'attention'], expired: ['Ended', 'neutral'], past_due: ['Payment overdue', 'attention'], suspended: ['Suspended', 'attention'], cancelled: ['Closed', 'neutral'] };
 
 export default function Companies() {
   const { data, error, load } = useStaff<{ companies: Company[] }>('/api/platform/companies');
@@ -19,7 +21,7 @@ export default function Companies() {
   const [status, setStatus] = useState('');
   if (!data) return <Waiting error={error} load={load} rows={6} />;
   const find = q.trim().toLowerCase();
-  const list = data.companies.filter((c) => (!status || c.plan_status === status) && (!find || `${c.name} ${c.owner?.email ?? ''}`.toLowerCase().includes(find)));
+  const list = data.companies.filter((c) => (!status || statusOf(c) === status) && (!find || `${c.name} ${c.owner?.email ?? ''}`.toLowerCase().includes(find)));
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
@@ -46,7 +48,7 @@ export default function Companies() {
         ) : (
           <ul className="-my-2 divide-y divide-line">
             {list.map((c) => {
-              const [label, tone] = STATUS[c.plan_status];
+              const [label, tone] = STATUS[statusOf(c)];
               const limits = limitsFor(c);
               return (
                 <li key={c.id} className="py-3 text-sm">
