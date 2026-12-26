@@ -1,14 +1,14 @@
-import { fail, json, originOk, readJson } from '@/lib/server/api';
+import { fail, guarded, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb } from '@/lib/server/db';
 import { knownDevice, rememberDevice } from '@/lib/server/device';
-import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
+import { audit, clientIp, LimitsUnavailable, logError, rateLimited } from '@/lib/server/ops';
 import { verifyAgainstDummy, verifyPassword } from '@/lib/server/passwords';
 import { createSession, setSessionCookie } from '@/lib/server/session';
 import { email as cleanEmail } from '@/lib/validate';
 
 type MemberRow = { id: string; tenant_id: string; password_hash: string | null; totp_secret_enc: string | null; active: boolean };
 
-export async function POST(req: Request) {
+export const POST = guarded(async (req) => {
   if (!originOk(req)) return fail('Reload the page and try again.', 403);
   const body = await readJson(req);
   const email = cleanEmail(body.email);
@@ -41,7 +41,8 @@ export async function POST(req: Request) {
     await audit(member.tenant_id, member.id, 'member.signed_in');
     return json({ ok: true, next: '/app/prospects' });
   } catch (error) {
+    if (error instanceof LimitsUnavailable) throw error;
     await logError('login', error);
     return fail('We could not sign you in. Try again in a minute.', 500);
   }
-}
+});

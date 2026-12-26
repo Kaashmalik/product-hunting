@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { fail, json, originOk, readJson } from '@/lib/server/api';
+import { fail, guarded, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb } from '@/lib/server/db';
 import { emailReady, queueEmail } from '@/lib/server/mail';
 import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
@@ -10,7 +10,7 @@ import { email as cleanEmail } from '@/lib/validate';
  * Emails a new-password link. The answer is the same, and as fast, whether or not the address has an
  * account: everything that depends on it happens after the answer.
  */
-export async function POST(req: Request) {
+export const POST = guarded(async (req) => {
   if (!originOk(req)) return fail('Reload the page and try again.', 403);
   if (!emailReady()) return fail('Email is not set up here. Ask your company’s owner for a new password link.', 503);
   if (await rateLimited(`forgot:${clientIp(req)}`, 15 * 60_000, 10)) return fail('Too many requests. Wait 15 minutes.', 429);
@@ -30,4 +30,4 @@ export async function POST(req: Request) {
     }
   });
   return json({ ok: true });
-}
+});

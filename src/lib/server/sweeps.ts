@@ -3,6 +3,7 @@ import type { SavedSearch } from '@/lib/runs';
 import type { Tenant } from '@/lib/types';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, logError } from '@/lib/server/ops';
+import { idleSince } from '@/lib/server/session';
 
 /** Daily work across companies (cron has no session); writes go through tenantDb. Adapted from MTK Tijarat. */
 const DAY = 86_400_000;
@@ -102,5 +103,6 @@ export async function retention(now = Date.now()): Promise<void> {
   await systemDb.remove('invites', { expires_at: before(30) });
   await systemDb.remove('emails', { created_at: before(90) });
   await systemDb.remove('sessions', { expires_at: before(0) });
+  await systemDb.remove('sessions', { last_seen_at: `lt.${idleSince(now)}` });
   await systemDb.remove('rate_limits', { reset_at: before(1) });
 }

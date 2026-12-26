@@ -3,7 +3,7 @@ import { planWorks } from '@/lib/plans';
 import { can, type Permission } from '@/lib/roles';
 import { sameOrigin } from '@/lib/validate';
 import { DbError, tenantDb } from '@/lib/server/db';
-import { clientIp, limitReached, logError, rateLimited } from '@/lib/server/ops';
+import { clientIp, limitReached, LimitsUnavailable, logError, rateLimited } from '@/lib/server/ops';
 import { needsTwoStep, readSession, type Session } from '@/lib/server/session';
 import type { Prospect } from '@/lib/types';
 
@@ -15,6 +15,15 @@ import type { Prospect } from '@/lib/types';
 
 export const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 export const fail = (message: string, status = 400) => json({ error: message }, status);
+
+/** While limits cannot be counted, everything that has one is closed instead of open to endless tries. */
+export const unavailable = () => fail('This is not available for a moment. Try again in a minute.', 503);
+/** For routes outside withMember that have a limit. */
+export const guarded = (handler: (req: Request) => Promise<Response>) => (req: Request) =>
+  handler(req).catch((error) => {
+    if (error instanceof LimitsUnavailable) return unavailable();
+    throw error;
+  });
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -33,6 +42,7 @@ export async function withMember(req: Request, permission: Permission, handler: 
   try {
     return await handler(session);
   } catch (error) {
+    if (error instanceof LimitsUnavailable) return unavailable();
     await logError(`api ${new URL(req.url).pathname}`, error, session.tenantId);
     if (error instanceof DbError && error.status === 503) return fail('The database is not set up yet. Ask MTK support.', 503);
     return fail('Something went wrong. Try again; if it keeps failing, tell MTK support.', 500);
@@ -53,7 +63,7 @@ export async function hideContacts<T extends Pick<Prospect, 'id' | 'status'>>(s:
   const maybe = rows.filter((p) => p.status === 'rejected').map((p) => p.id);
   if (!maybe.length) return rows;
   const closed = await suppressedIds(s, maybe);
-  return rows.map((p) => (closed.has(p.id) ? { ...p, website: null, domain: null, phone_e164: null, email: null, address: null, contact_hidden: true } : p));
+  return rows.map((p) => (closed.has(p.id) ? { ...p, website: null, website_note: null, domain: null, phone_e164: null, email: null, address: null, contact_hidden: true } : p));
 }
 export const SUPPRESSED = 'They asked not to be contacted, so nothing new can be made for them.';
 
@@ -67,7 +77,13 @@ const GUESS_WINDOW_MS = 15 * 60_000;
  * secrets a network waits, and then even the right one is refused, so a guess that hits looks like
  * any other. This is one shared secret, not staff accounts: it cannot prove who is calling.
  */
-export async function bearerProblem(req: Request, secretEnv: keyof typeof SECRET_MIN): Promise<Response | null> {
+export const bearerProblem = (req: Request, secretEnv: keyof typeof SECRET_MIN): Promise<Response | null> =>
+  checkBearer(req, secretEnv).catch((error) => {
+    if (error instanceof LimitsUnavailable) return unavailable();
+    throw error;
+  });
+
+async function checkBearer(req: Request, secretEnv: keyof typeof SECRET_MIN): Promise<Response | null> {
   const key = `secret:${secretEnv}:${clientIp(req)}`;
   const wait = () => fail('Too many wrong tries. Wait 15 minutes.', 429);
   if (await limitReached(key, GUESSES)) return wait();

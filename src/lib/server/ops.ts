@@ -3,8 +3,8 @@ import { isIPv6 } from 'node:net';
 import { dbConfigured, systemDb, tenantDb } from '@/lib/server/db';
 
 /**
- * Audit trail, error log and rate limits. All best-effort: a logging failure
- * must never block the action it describes. Never pass secret values here.
+ * Audit trail, error log and rate limits. Logging is best-effort: its failure must never block the
+ * action it describes. A limit is not: when it cannot be counted, the action is refused. Never pass secret values here.
  */
 
 export type Actor = string; // member id, 'system' or 'staff'
@@ -41,6 +41,7 @@ export async function logError(source: string, error: unknown, tenantId?: string
   }
 }
 
+/** Only for running without any database, where there is nothing to sign in to either. */
 const memory = new Map<string, { count: number; resetAt: number }>();
 
 function memoryHit(key: string, windowMs: number, max: number): boolean {
@@ -55,6 +56,17 @@ function memoryHit(key: string, windowMs: number, max: number): boolean {
   return entry.count > max;
 }
 
+/** The database could not count, so nobody knows whether this is the first try or the thousandth. */
+export class LimitsUnavailable extends Error {}
+let toldAt = 0;
+async function cannotCount(error: unknown): Promise<never> {
+  if (Date.now() - toldAt > 60_000) {
+    toldAt = Date.now();
+    await logError('limits', error);
+  }
+  throw new LimitsUnavailable('Limits cannot be counted.');
+}
+
 const hashKey = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 40);
 
 /** Whether `key` is already over `max`, without counting a hit. */
@@ -65,7 +77,7 @@ export async function limitReached(key: string, max: number): Promise<boolean> {
       const row = await systemDb.one<{ count: number; reset_at: string }>('rate_limits', { key: `eq.${hashed}`, select: 'count,reset_at' });
       return Boolean(row && row.count > max && Date.parse(row.reset_at) > Date.now());
     } catch (error) {
-      console.error('rate-limit: database unavailable, using memory', error instanceof Error ? error.message : error);
+      return cannotCount(error);
     }
   }
   const entry = memory.get(hashed);
@@ -79,7 +91,7 @@ export async function rateLimited(key: string, windowMs: number, max: number): P
     try {
       return await systemDb.rpc<boolean>('rate_limit_hit', { p_key: hashed, p_window_seconds: Math.ceil(windowMs / 1000), p_max: max });
     } catch (error) {
-      console.error('rate-limit: database unavailable, using memory', error instanceof Error ? error.message : error);
+      return cannotCount(error);
     }
   }
   return memoryHit(hashed, windowMs, max);

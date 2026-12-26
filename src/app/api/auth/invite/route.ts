@@ -1,4 +1,4 @@
-import { fail, json, originOk, readJson } from '@/lib/server/api';
+import { fail, guarded, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { rememberDevice } from '@/lib/server/device';
 import { notify } from '@/lib/server/mail';
@@ -22,7 +22,7 @@ async function stillAllowed(invite: InviteRow): Promise<boolean> {
 }
 
 /** Accepts an invite link (name and password), or a password link for an existing member (password only). */
-export async function POST(req: Request) {
+export const POST = guarded(async (req) => {
   if (!originOk(req)) return fail('Reload the page and try again.', 403);
   if (await rateLimited(`invite:${clientIp(req)}`, 15 * 60_000, 10)) return fail('Too many attempts. Wait 15 minutes.', 429);
   const body = await readJson(req);
@@ -62,4 +62,4 @@ export async function POST(req: Request) {
   await rememberDevice(member);
   await audit(invite.tenant_id, member.id, 'member.joined', member.id, { role: invite.role });
   return json({ ok: true, next: '/app/prospects' });
-}
+});

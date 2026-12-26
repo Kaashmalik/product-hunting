@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { deviceName } from '@/lib/device-name';
 import { systemDb } from '@/lib/server/db';
 import { can, isRole, type Permission, type Role } from '@/lib/roles';
 import type { Tenant } from '@/lib/types';
@@ -9,10 +10,19 @@ import type { Tenant } from '@/lib/types';
  * Member sessions. The cookie holds a random token; the database stores only
  * its sha256, so a database leak cannot be replayed as a login. Every request
  * re-reads the member, so deactivating someone signs them out at once.
+ * A session ends after a day without use, and after fourteen days in any case.
  */
 
 export const SESSION_COOKIE = 'pr_session';
 const SESSION_DAYS = 14;
+const IDLE_MS = 24 * 3_600_000;
+/** How long someone has to enter the second step. */
+const HALF_MS = 10 * 60_000;
+/** Use is noted at most this often, so reading a page is not a write each time. */
+const NOTE_EVERY_MS = 5 * 60_000;
+/** Sessions last used before this are over. */
+export const idleSince = (now = Date.now()) => new Date(now - IDLE_MS).toISOString();
+export const fullExpiry = (from: number) => new Date(from + SESSION_DAYS * 86_400_000);
 
 export type Session = {
   sessionId: string;
@@ -33,7 +43,8 @@ export const newToken = () => randomBytes(32).toString('base64url');
 
 export async function createSession(member: { id: string; tenant_id: string; totp_secret_enc: string | null }): Promise<{ token: string; expires: Date }> {
   const token = newToken();
-  const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  const now = Date.now();
+  const expires = fullExpiry(now);
   const totpRequired = Boolean(member.totp_secret_enc);
   await systemDb.insert('sessions', {
     token_hash: hashToken(token),
@@ -41,7 +52,8 @@ export async function createSession(member: { id: string; tenant_id: string; tot
     member_id: member.id,
     totp_required: totpRequired,
     totp_ok: !totpRequired,
-    expires_at: expires.toISOString(),
+    expires_at: (totpRequired ? new Date(now + HALF_MS) : expires).toISOString(),
+    device: deviceName((await headers()).get('user-agent')),
   });
   return { token, expires };
 }
@@ -67,6 +79,8 @@ type SessionRow = {
   totp_required: boolean;
   totp_ok: boolean;
   expires_at: string;
+  created_at: string;
+  last_seen_at: string;
   members: { id: string; tenant_id: string; email: string; name: string; role: string; active: boolean; totp_secret_enc: string | null; email_verified_at: string | null; can_export: boolean } | null;
   tenants: Tenant | null;
 };
@@ -79,7 +93,7 @@ export async function sessionRow(): Promise<SessionRow | null> {
     token_hash: `eq.${hashToken(token)}`,
     select: '*,members(id,tenant_id,email,name,role,active,totp_secret_enc,email_verified_at,can_export),tenants(*)',
   });
-  if (!row || new Date(row.expires_at).getTime() < Date.now()) return null;
+  if (!row || new Date(row.expires_at).getTime() < Date.now() || Date.parse(row.last_seen_at) < Date.parse(idleSince())) return null;
   const m = row.members;
   if (!m || !m.active || m.tenant_id !== row.tenant_id || !row.tenants || !isRole(m.role)) return null;
   return row;
@@ -89,6 +103,7 @@ export async function sessionRow(): Promise<SessionRow | null> {
 export async function readSession(): Promise<Session | null> {
   const row = await sessionRow().catch(() => null);
   if (!row || (row.totp_required && !row.totp_ok)) return null;
+  if (Date.now() - Date.parse(row.last_seen_at) > NOTE_EVERY_MS) await systemDb.update('sessions', { id: `eq.${row.id}` }, { last_seen_at: new Date().toISOString() }).catch(() => {});
   const m = row.members!;
   return {
     sessionId: row.id,

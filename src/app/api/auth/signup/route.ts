@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { fail, json, originOk, readJson } from '@/lib/server/api';
+import { fail, guarded, json, originOk, readJson } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
 import { hashPassword, passwordProblem } from '@/lib/server/passwords';
@@ -26,7 +26,7 @@ function slugify(name: string): string {
   return `${base || 'company'}-${randomBytes(2).toString('hex')}`;
 }
 
-export async function POST(req: Request) {
+export const POST = guarded(async (req) => {
   if (!originOk(req)) return fail('Reload the page and try again.', 403);
   if (await rateLimited(`signup:${clientIp(req)}`, 60 * 60_000, 5)) return fail('Too many sign-ups from this network. Try again in an hour.', 429);
 
@@ -70,4 +70,4 @@ export async function POST(req: Request) {
     await logError('signup', error);
     return fail('We could not create your account. Try again in a minute.', 500);
   }
-}
+});

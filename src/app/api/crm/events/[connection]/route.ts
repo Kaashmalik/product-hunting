@@ -1,8 +1,8 @@
 import { CRM_STAGE_IDS, CRM_STAGES } from '@/lib/crm-events';
-import { fail, json } from '@/lib/server/api';
+import { fail, json, unavailable } from '@/lib/server/api';
 import { systemDb, tenantDb } from '@/lib/server/db';
 import { signatureOk } from '@/lib/server/deliver';
-import { audit, clientIp, logError, rateLimited } from '@/lib/server/ops';
+import { audit, clientIp, LimitsUnavailable, logError, rateLimited } from '@/lib/server/ops';
 import { decryptText } from '@/lib/server/secretbox';
 import { oneOf, text, uuid } from '@/lib/validate';
 
@@ -37,6 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ connect
     if (result === 'saved') await audit(connection.tenant_id, 'system', 'crm.stage_reported', prospectId, { from: connection.name, stage });
     return json({ ok: true, repeat: result === 'repeat' });
   } catch (error) {
+    if (error instanceof LimitsUnavailable) return unavailable();
     await logError('crm event', error);
     return fail('Something went wrong. Send it again.', 500);
   }

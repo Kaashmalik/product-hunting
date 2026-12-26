@@ -8,7 +8,15 @@ import { syncBuiltinESMExports } from 'node:module';
 
 const port = Number(process.env.FAKE_WEB_PORT);
 const { request } = http;
-dns.resolve4 = async () => ['93.184.216.34'];
+// The local server may answer /__dns for a host with x-dns: the error its name lookup should give.
+dns.resolve4 = (host) =>
+  new Promise((resolve, reject) => {
+    request({ host: '127.0.0.1', port, path: '/__dns', headers: { host } }, (res) => {
+      res.resume();
+      if (res.headers['x-dns']) reject(Object.assign(new Error(res.headers['x-dns']), { code: res.headers['x-dns'] }));
+      else resolve(['93.184.216.34']);
+    }).on('error', reject).end();
+  });
 http.request = (url, options, done) => {
   if (!(url instanceof URL)) return request(url, options, done);
   const rest = { ...options, lookup: undefined };

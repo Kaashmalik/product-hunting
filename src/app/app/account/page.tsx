@@ -1,3 +1,4 @@
+import DevicesSection from '@/components/settings/DevicesSection';
 import EmailSection from '@/components/settings/EmailSection';
 import PasswordSection from '@/components/settings/PasswordSection';
 import SecuritySection from '@/components/settings/SecuritySection';
@@ -33,6 +34,7 @@ export default async function AccountPage() {
       {!s.emailVerified && emailReady() && <EmailSection email={s.email} />}
       <SecuritySection enabled={s.totpEnabled} codesLeft={codesLeft} />
       <PasswordSection />
+      <DevicesSection />
     </div>
   );
 }
